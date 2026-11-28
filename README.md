@@ -35,10 +35,10 @@ Docker Hub 镜像默认通过 DaoCloud 获取，模型权重默认从 hf-mirror.
 3. **为成员授权。** 管理员创建团队、授予项目权限并邀请成员。成员激活账号后，通过网关的 `/workspace/docs` 登录开发者中心，自行创建个人 API Key。密钥明文仅在创建时显示一次。
 4. **调用模型。** 管理员启动实例后，成员从项目文档复制服务模型名和请求示例。文档同时提供 OpenAPI 描述和 OpenCode 配置。[团队与 API 接入指南](docs/workspace-api.md)
 
-例如，将项目文档中的 API 地址（以 `/workspace/v1` 结尾）和个人密钥分别放入 `BASE_URL` 和 `PHYXI_API_KEY`，即可查询获准使用的模型。对话接口为同一地址下的 `POST /chat/completions`，支持流式返回。
+例如，将项目文档中的 API 地址（以 `/workspace/v1` 结尾）和个人密钥分别放入 `OPENAI_BASE_URL` 和 `OPENAI_API_KEY`，即可查询获准使用的模型。对话接口为同一地址下的 `POST /chat/completions`，支持流式返回。
 
 ```bash
-curl "$BASE_URL/models" -H "Authorization: Bearer $PHYXI_API_KEY"
+curl "$OPENAI_BASE_URL/models" -H "Authorization: Bearer $OPENAI_API_KEY"
 ```
 
 ## 监控与排障

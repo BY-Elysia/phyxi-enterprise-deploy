@@ -32,7 +32,7 @@
   "data": {
     "gateway": "gateway-id",
     "deployment": "deployment-id",
-    "credential_env": "PHYXI_API_KEY",
+    "credential_env": "OPENAI_API_KEY",
     "generation": {
       "temperature": 0.3,
       "top_p": 0.9,

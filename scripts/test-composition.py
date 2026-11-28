@@ -63,7 +63,7 @@ def main():
    call('/catalog/deployments/gpu','DELETE')
    dep={'model':'m','image':'','runtime':'r','gpu_uuids':[],'port':port()}
    put('deployments','a',dep);put('deployments','b',dep)
-   bindings={'gateway':'g','deployment':'a','credential_env':'PHYXI_API_KEY'}
+   bindings={'gateway':'g','deployment':'a','credential_env':'OPENAI_API_KEY'}
    for field in ('gateway','deployment'):
     put('workspaces','w',{k:v for k,v in bindings.items() if k!=field},expected=400)
     for invalid in ('','missing'):
@@ -72,6 +72,12 @@ def main():
    def publish():
     release=call('/workspaces/w/release')
     call('/workspaces/w/release','POST',{'revision':release['revision'],'fingerprint':release['draft_token']})
+   def check_key_examples(env_name):
+    doc=call('/workspaces/w/release')['published']
+    assert doc['client']['credential_env']==env_name
+    assert 'Bearer $'+env_name+'"' in doc['examples']['curl']
+    assert 'os.environ['+json.dumps(env_name)+']' in doc['examples']['python']
+   check_key_examples('OPENAI_API_KEY')
    put('deployments','bad',{**dep,'model':'missing'},expected=400)
    call('/catalog/models/m','DELETE',expected=400)
    call('/deployments/a/preview');started=task('start','deployments','a')
@@ -84,7 +90,7 @@ def main():
    diff=call('/deployments/a/comparison');assert diff['running']['max_model_len']==512 and diff['draft']['max_model_len']==1024
    assert any(c['field']=='max_model_len' for c in diff['changes'])
    put('gateways','g',{'deployment':'a','config':g},1)
-   client=call('/workspaces/w/export');assert client['model']=='composition-test' and 'env:PHYXI_API_KEY' in json.dumps(client) and token not in json.dumps(client)
+   client=call('/workspaces/w/export');assert client['model']=='composition-test' and client['opencode_v2']['providers']['phyxi']['settings']['apiKey']=='{env:OPENAI_API_KEY}' and token not in json.dumps(client)
    assert client['generation']=={} and 'temperature' not in client['request_template']
    generation={'temperature':0,'top_p':0.9,'max_tokens':128,'stop':['\nEND',' end ','结束'],'frequency_penalty':0.2,'presence_penalty':-0.5,'seed':0}
    workspace={**bindings,'credential_env':'PHYXI_API_KEY','generation':generation}
@@ -93,6 +99,7 @@ def main():
    put('workspaces','w',workspace,1)
    put('workspaces','w',workspace,1,400)
    publish()
+   check_key_examples('PHYXI_API_KEY')
    client=call('/workspaces/w/export')
    assert client['generation']==generation and token not in json.dumps(client)
    assert client['opencode_v2']['providers']['phyxi']['models']['composition-test']['body']==generation

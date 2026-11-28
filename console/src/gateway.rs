@@ -582,7 +582,7 @@ http {{
         } else {
             vec!["text"]
         };
-        let opencode = serde_json::json!({"providers":{"phyxi-enterprise":{"name":"PhyXi enterprise gateway","package":"@opencode/ai/providers/openai-compatible","settings":{"baseURL":format!("https://{}:{}/workspace/v1",c.domain,c.port),"apiKey":"{env:PHYXI_API_KEY}"},"models":{(m.model_name.clone()):{"modelID":m.model_name,"name":m.model_name,"capabilities":{"tools":m.verify_tools,"input":inputs,"output":["text"]}}}}}});
+        let opencode = serde_json::json!({"providers":{"phyxi-enterprise":{"name":"PhyXi enterprise gateway","package":"@opencode/ai/providers/openai-compatible","settings":{"baseURL":format!("https://{}:{}/workspace/v1",c.domain,c.port),"apiKey":format!("{{env:{}}}", crate::catalog::DEFAULT_API_KEY_ENV)},"models":{(m.model_name.clone()):{"modelID":m.model_name,"name":m.model_name,"capabilities":{"tools":m.verify_tools,"input":inputs,"output":["text"]}}}}}});
         fs::write(
             dir.join("opencode-2.2.json"),
             serde_json::to_vec_pretty(&opencode).map_err(|e| e.to_string())?,

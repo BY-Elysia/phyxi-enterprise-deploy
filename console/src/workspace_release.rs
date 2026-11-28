@@ -1,6 +1,6 @@
 //! One published contract supplies the model identity, documentation and client exports.
 use crate::{
-    catalog::{Catalog, Deployment, Gateway, Model, Parameters, Workspace},
+    catalog::{Catalog, Deployment, Gateway, Model, Parameters, Workspace, DEFAULT_API_KEY_ENV},
     workspace_store::{Filters, Issue},
     App, Error, Result,
 };
@@ -94,7 +94,7 @@ pub fn migrate(store: &crate::Store) -> std::result::Result<(), String> {
 
 pub fn client(contract: &Value) -> Value {
     let model = contract["model"].as_str().unwrap_or_default();
-    let env = contract["env"].as_str().unwrap_or("PHYXI_API_KEY");
+    let env = contract["env"].as_str().unwrap_or(DEFAULT_API_KEY_ENV);
     let mut request = contract["generation"].clone();
     request["model"] = json!(model);
     request["messages"] = json!([{"role":"user","content":"Hello"}]);
@@ -153,7 +153,7 @@ pub async fn document(a: &App, c: &Value, revision: i64) -> Value {
         }
     };
     let client = client(c);
-    let env = c["env"].as_str().unwrap_or("PHYXI_API_KEY");
+    let env = c["env"].as_str().unwrap_or(DEFAULT_API_KEY_ENV);
     let base = c["base_url"].as_str().unwrap_or_default();
     let request = &client["request_template"];
     let payload = request.to_string();

@@ -83,6 +83,7 @@ pub struct Workspace {
     pub gateway: String,
     pub credential_env: String,
 }
+pub const DEFAULT_API_KEY_ENV: &str = "OPENAI_API_KEY";
 pub const KINDS: &[&str] = &[
     "models",
     "images",
@@ -433,7 +434,7 @@ pub fn migrate(s: &Store) -> Result<(), String> {
         ("gateways", json!({"deployment":"legacy","config":g})),
         (
             "workspaces",
-            json!({"gateway":"legacy","credential_env":"PHYXI_API_KEY"}),
+            json!({"gateway":"legacy","credential_env":DEFAULT_API_KEY_ENV}),
         ),
     ];
     for (kind, data) in records {
@@ -526,7 +527,7 @@ mod tests {
             Record {
                 name: "客户端".into(),
                 revision: 0,
-                data: json!({"gateway":"g","credential_env":"PHYXI_API_KEY"}),
+                data: json!({"gateway":"g","credential_env":DEFAULT_API_KEY_ENV}),
             },
         )
         .unwrap_err();

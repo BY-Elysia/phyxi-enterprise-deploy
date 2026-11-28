@@ -35,7 +35,7 @@ const fields={
  runtimes:[['engine','推理引擎','engine','vllm'],['max_model_len','上下文长度','number',8192],['max_num_seqs','最大并发序列','number',8],['gpu_memory_utilization','显存使用比例','decimal',0.85],['tool_parser','工具解析器（可选）','optional',''],['reasoning_parser','思考解析器（可选）','optional',''],['verify_code','验收代码修复','checkbox',false],['verify_tools','验收工具调用','checkbox',false],['verify_images','验收图片理解','checkbox',false]],
  deployments:[['mode','接入方式','inference-mode','container'],['native_binary','本机 vLLM 程序','binary',''],['model_name','服务模型名','optional',''],['model','模型权重','ref:models',''],['image','推理引擎镜像（CPU 可留空）','ref:images',''],['runtime','推理参数方案','ref:runtimes',''],['gpu_uuids','NVIDIA GPU UUID（多卡用逗号分隔）','optional',''],['port','API 端口','number',18000]],
  gateways:[['deployment','网关验收实例（可选）','ref:deployments',''],['domain','访问域名 / IP','text',''],['bind_ip','监听 IPv4','text','127.0.0.1'],['port','HTTPS 端口','number',18443],['allowed_cidrs','允许来源网段（逗号分隔）','text','127.0.0.1/32'],['tls_mode','证书模式','tls','enterprise'],['connections_per_ip','每个来源 IP 的并发上限（0 为不限）','number',0],['read_timeout_seconds','推理连接空闲超时（秒）','number',3600],['request_body_mib','请求体上限（MiB，0 为不限）','number',64],['worker_connections','每个网关工作进程的连接容量','number',4096]],
- workspaces:[['deployment','部署实例','ref:deployments',''],['gateway','网关','ref:gateways',''],['credential_env','客户端凭据环境变量名','text','PHYXI_API_KEY']]
+ workspaces:[['deployment','部署实例','ref:deployments',''],['gateway','网关','ref:gateways',''],['credential_env','客户端凭据环境变量名','text','OPENAI_API_KEY']]
 };
 const api=createApi({
  headers:()=>authMode==='token'?{Authorization:'Bearer '+token}:{'X-CSRF-Token':csrf},
