@@ -53,7 +53,8 @@
 #environment-view .monitor-chart-card{position:relative}
 #environment-view .monitor-chart-trigger{display:block;width:100%;padding:0;border:0;border-radius:4px;background:transparent;cursor:zoom-in}
 #environment-view .monitor-chart-trigger:hover{background:#f4f8fc}
-#environment-view .monitor-chart-trigger .monitor-chart{margin:0}
+#environment-view .monitor-chart-trigger .monitor-chart{margin:0;stroke:none;stroke-width:1}
+#environment-view .monitor-chart-trigger text{font-size:11px;font-weight:400;font-variant-numeric:tabular-nums}
 #environment-view .gpu-monitor-card .monitor-chart-trigger{flex:none}
 .monitor-expand{position:absolute;right:14px;top:10px;font-size:16px;line-height:20px;color:var(--monitor-muted)}
 .monitor-chart-trigger:hover .monitor-expand,.monitor-chart-trigger:focus-visible .monitor-expand{color:var(--monitor-action)}

@@ -22,6 +22,35 @@ args = parser.parse_args()
 spec = importlib.util.spec_from_file_location('contract', ROOT / 'scripts/test-api-contract.py')
 contract = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(contract)
+def check_preview_axes(chart, percent):
+    axes = chart.evaluate("""svg => {
+        const rect = svg.getBoundingClientRect();
+        const labels = [...svg.querySelectorAll('text:not(.monitor-empty)')];
+        return {
+            scale: svg.viewBox.baseVal.width / rect.width,
+            plain: labels.every(el => getComputedStyle(el).stroke === 'none' &&
+                getComputedStyle(el).fontWeight === '400'),
+            inside: labels.every(el => {
+                const box = el.getBoundingClientRect();
+                return box.left >= rect.left && box.right <= rect.right &&
+                    box.top >= rect.top && box.bottom <= rect.bottom;
+            }),
+            values: labels.filter(el => el.getAttribute('text-anchor') === 'end').map(el => el.textContent),
+            times: labels.filter(el => el.getAttribute('text-anchor') === 'middle').map(el => {
+                const box = el.getBoundingClientRect();
+                return [el.textContent, box.left, box.right];
+            })
+        };
+    }""")
+    assert abs(axes['scale'] - 1) < .01 and axes['plain'] and axes['inside'], axes
+    if percent:
+        assert axes['values'][0] == '0%' and axes['values'][-1] == '100%', axes
+    else:
+        assert axes['values'][0] == '0' and len(set(axes['values'])) == len(axes['values']), axes
+    times = axes['times']
+    assert 2 <= len(times) <= 7 and all(int(t[0][-2:]) % 5 == 0 for t in times), times
+    assert all(a[2] + 8 <= b[1] for a, b in zip(times, times[1:])), times
+
 with tempfile.TemporaryDirectory(prefix='phyxi-server-monitor-') as td:
     state = Path(td) / 'state'
     bins = Path(td) / 'bin'
@@ -106,6 +135,8 @@ elif '--query-gpu=uuid,name,memory.total,memory.used' in sys.argv:
                 assert page.evaluate('document.documentElement.scrollHeight <= innerHeight + 1'), (width,height)
                 assert page.locator('#monitor-disk').bounding_box()['y'] + page.locator('#monitor-disk').bounding_box()['height'] <= height
                 assert all(box['height'] >= 65 for box in page.locator('#monitor-charts .monitor-chart').evaluate_all('(els) => els.map(e => ({height:e.getBoundingClientRect().height}))'))
+                for index, chart in enumerate(page.locator('#monitor-charts svg').all()):
+                    check_preview_axes(chart, index < 2)
                 if args.screenshots:page.screenshot(path=str(args.screenshots/f'server-monitor-{width}x{height}.png'))
             zoom=page.locator('#monitor-chart-dialog')
             for metric,title in [('cpu_percent','CPU 使用率'),('memory_percent','内存使用率'),('disk_read_bps','磁盘 I/O'),('network_receive_bps','网络吞吐')]:
@@ -136,6 +167,7 @@ elif '--query-gpu=uuid,name,memory.total,memory.used' in sys.argv:
             page.set_viewport_size({'width':390,'height':844})
             page.wait_for_timeout(200)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            check_preview_axes(cards.first.locator('svg'), True)
             cards.nth(4).get_by_role('button',name='放大 GPU 4 · NVIDIA H20').click()
             assert zoom.locator('h2').inner_text()=='GPU 4 · NVIDIA H20'
             assert '最近 24 小时' in zoom.locator('#monitor-chart-detail').inner_text()

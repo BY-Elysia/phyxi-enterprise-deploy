@@ -142,16 +142,62 @@ export function mountServerMonitor({api, onAction, formatBytes, isActive, isConn
   const disk=$('monitor-disk');disk.replaceChildren();const heading=document.createElement('div');const name=document.createElement('h3');name.textContent='磁盘容量';heading.title=m.disk_path||'数据目录所在磁盘';heading.append(name);disk.append(heading);
   if(m.disk){const usedPercent=m.disk.total_bytes>0?m.disk.used_bytes/m.disk.total_bytes*100:0;const meter=document.createElement('div');meter.className='monitor-disk-meter';const label=document.createElement('span');label.textContent=formatBytes(m.disk.used_bytes)+' / '+formatBytes(m.disk.total_bytes);const progress=document.createElement('progress');progress.max=100;progress.value=usedPercent;progress.setAttribute('aria-label','磁盘已用比例');meter.append(label,progress);const free=document.createElement('span');free.textContent='可用 '+formatBytes(m.disk.available_bytes);disk.append(meter,free);}else{const empty=document.createElement('span');empty.textContent='磁盘容量暂不可用';disk.append(empty);}
  }
+ function verticalScale(unit,peakBytes,plotHeight,expanded){
+   let max, ticks;
+   if(expanded){
+    max=unit==='%'?100:Math.max(1024**2,peakBytes)*1.15;
+    ticks=Array.from({length:4},(_,i)=>{
+     const value=max*(3-i)/3;
+     return [value,unit==='%'?String(Math.round(value)):(value/1024**2).toFixed(1)];
+    });
+   }else if(unit==='%'){
+    max=100;
+    const step=plotHeight>=144?25:plotHeight>=58?50:100;
+    ticks=Array.from({length:100/step+1},(_,i)=>[i*step,i*step+'%']);
+   }else{
+    const peakMiB=peakBytes/1024**2||1;
+    const intervals=Math.max(1,Math.min(4,Math.floor(plotHeight/36)));
+    const target=peakMiB/intervals;
+    const magnitude=10**Math.floor(Math.log10(target));
+    const step=([1,2,2.5,5].find(n=>n*magnitude>=target)??10)*magnitude;
+    const count=Math.ceil(peakMiB/step);
+    max=count*step*1024**2;
+    ticks=Array.from({length:count+1},(_,i)=>[i*step*1024**2,String(Number((i*step).toPrecision(6)))]);
+   }
+   return {max,ticks};
+ }
  function drawMonitorChart(svg,chart,expanded=false){
    const {points:visible,series,unit,start,range,maxGap}=chart;
-   const width=svg.clientWidth||540,chartWidth=expanded?width:540;
-   const chartHeight=Math.max(64,(svg.clientHeight||160)*chartWidth/width),plotBottom=chartHeight-22,plotHeight=plotBottom-10;
-   const left=42,right=chartWidth-22,plotWidth=right-left,xAt=unix=>left+(unix-start)/range*plotWidth;
+   const chartWidth=svg.clientWidth||540,chartHeight=Math.max(64,svg.clientHeight||160);
+   const plotBottom=chartHeight-22,plotHeight=plotBottom-10;
+   const left=expanded?42:46,right=chartWidth-22,plotWidth=right-left,xAt=unix=>left+(unix-start)/range*plotWidth;
    svg.replaceChildren();svg.setAttribute('viewBox',`0 0 ${chartWidth} ${chartHeight}`);
-   const values=visible.flatMap(s=>series.map(([key])=>s[key])).filter(Number.isFinite),max=unit==='%'?100:Math.max(1024**2,...values)*1.15;
-   for(let i=0;i<4;i++){const y=10+i*plotHeight/3;svg.append(monitorSvg('line',{x1:left,y1:y,x2:right,y2:y,stroke:'#edf0f4'}));const label=monitorSvg('text',{x:left-8,y:y+3,'text-anchor':'end'});label.textContent=unit==='%'?String(Math.round(100-i*100/3)):((max-i*max/3)/1024**2).toFixed(1);svg.append(label);}
-   const timeSteps=expanded&&chartWidth<450?3:5;
-   for(let i=0;i<=timeSteps;i++){const unix=start+range*i/timeSteps,label=monitorSvg('text',{x:xAt(unix),y:chartHeight-4,'text-anchor':'middle'});label.textContent=new Date(unix*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});svg.append(label);}
+   const values=visible.flatMap(s=>series.map(([key])=>s[key])).filter(Number.isFinite);
+   const peakBytes=Math.max(0,...values);
+   const {max,ticks}=verticalScale(unit,peakBytes,plotHeight,expanded);
+   for(const [value,text] of ticks){
+    const y=plotBottom-value/max*plotHeight;
+    svg.append(monitorSvg('line',{x1:left,y1:y,x2:right,y2:y,stroke:'#edf0f4'}));
+    const label=monitorSvg('text',{x:left-8,y:y+3,'text-anchor':'end'});
+    label.textContent=text;svg.append(label);
+   }
+   const timeLabel=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+   function addTime(unix){
+    const label=monitorSvg('text',{x:xAt(unix),y:chartHeight-4,'text-anchor':'middle'});
+    label.textContent=timeLabel.format(unix*1000);svg.append(label);
+   }
+   if(expanded){
+    const intervals=chartWidth<450?3:5;
+    for(let i=0;i<=intervals;i++)addTime(start+range*i/intervals);
+   }else{
+    const slots=Math.max(2,Math.min(6,Math.floor(plotWidth/88)));
+    const minutes=[10,15,30,60,120,180,240,360,720].find(n=>n*60>=range/slots);
+    const step=minutes*60;
+    const midnight=new Date(start*1000);midnight.setHours(0,0,0,0);
+    const anchor=midnight.getTime()/1000;
+    const first=anchor+Math.ceil((start-anchor)/step)*step;
+    for(let unix=first;unix<=start+range;unix+=step)addTime(unix);
+   }
    series.forEach(([key],index)=>{
     let path='',previous=null;for(const sample of visible){const value=sample[key];if(!Number.isFinite(value)){previous=null;continue;}const x=xAt(sample.unix),y=plotBottom-value/max*plotHeight;path+=(previous&&sample.unix-previous<=maxGap?'L':'M')+x.toFixed(2)+','+y.toFixed(2);previous=sample.unix;}
     svg.append(monitorSvg('path',{d:path,fill:'none',stroke:index?'var(--monitor-series-secondary)':'var(--monitor-series-primary)','stroke-dasharray':index?'5 3':'none','stroke-width':1.8,'stroke-linejoin':'round'}));
