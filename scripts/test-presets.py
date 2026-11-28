@@ -180,10 +180,11 @@ else:server.serve_forever()
     (d/'test-docker.sock').unlink()
     (bins/'docker').write_text('#!/bin/sh\nexit 99\n');(bins/'curl').write_text('#!/bin/sh\nexit 99\n')
     assert call('/status')['state']=='absent'
-    (d/'container.busy').touch()
+    (d/'container.busy').write_text(native_dep['gpu_uuids'][0])
     refused=task('start','deployments','native','failed')
     assert 'GPU' in refused['step'] and not (d/'state/native-instance.json').exists()
     (d/'container.busy').unlink()
+    (d/'container.used-mib').write_text('512')
     failed_marker=d/'state/vllm-home/fail-test'
     failed_marker.parent.mkdir(exist_ok=True)
     failed_marker.touch()

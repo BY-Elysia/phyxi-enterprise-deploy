@@ -5,7 +5,12 @@ if os.environ.get('PHYXI_DOCKER_CALLS') and pathlib.Path(sys.argv[0]).name=='doc
  with open(os.environ['PHYXI_DOCKER_CALLS'],'a') as f:f.write(json.dumps(args)+'\n')
 if pathlib.Path(sys.argv[0]).name=='nvidia-smi':
  if '--query-gpu=index,uuid,pci.bus_id' in args: print('0, GPU-00000000-0000-0000-0000-000000000001, 00000000:00:01.0')
- if '--query-gpu=uuid,name,memory.total,memory.used' in args: print('GPU-00000000-0000-0000-0000-000000000001, NVIDIA H20, 97871, '+('500' if p.with_suffix('.busy').exists() else '0'))
+ if '--query-gpu=uuid,name,memory.total,memory.used' in args:
+  used=p.with_suffix('.used-mib')
+  print('GPU-00000000-0000-0000-0000-000000000001, NVIDIA H20, 97871, '+(used.read_text().strip() if used.exists() else '0'))
+ if '--query-compute-apps=gpu_uuid' in args:
+  busy=p.with_suffix('.busy')
+  if busy.exists():print(busy.read_text().strip())
  if '--query-compute-apps=gpu_uuid,pid' in args:
   fixture=p.with_suffix('.gpu-pids')
   if fixture.exists():

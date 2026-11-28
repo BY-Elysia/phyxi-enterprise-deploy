@@ -51,6 +51,9 @@ def main():
    cfg.update(model_path=str(model),image='vllm/vllm-openai@sha256:'+'a'*64,gpu_uuids=['GPU-00000000-0000-0000-0000-000000000001'])
    cfg['vllm']={'parameters':{'dtype':'bfloat16','enable-prefix-caching':False,'max-num-batched-tokens':8192,'limit-mm-per-prompt':{'image':2}},'extra':{'block-size':16}}
    call('/api/config','PUT',cfg)
+   # Display-service memory on the selected card and compute on a different UUID are allowed.
+   (d/'container.used-mib').write_text('512')
+   (d/'container.busy').write_text('GPU-00000000-0000-0000-0000-000000000002')
    id=call('/api/actions/start','POST',expected=202)['id'];job=wait(id);assert job['status']=='succeeded',job
    assert job['config']['vllm']==cfg['vllm']
    assert call('/api/status')['state']=='running'
@@ -68,7 +71,12 @@ def main():
    (d/'container').write_text(json.dumps(foreign));id=call('/api/actions/stop','POST',expected=202)['id'];assert wait(id)['status']=='failed';assert json.loads((d/'container').read_text())==foreign
    (d/'container').unlink()
    # Busy cards refuse launch without disturbing external workloads.
-   (d/'container.busy').touch();busy=call('/api/actions/start','POST',expected=202)['id'];assert wait(busy)['status']=='failed';assert not (d/'container').exists();(d/'container.busy').unlink()
+   (d/'container.used-mib').write_text('8')
+   (d/'container.busy').write_text(cfg['gpu_uuids'][0])
+   busy=wait(call('/api/actions/start','POST',expected=202)['id'])
+   assert busy['status']=='failed' and cfg['gpu_uuids'][0] in busy['step'] and '计算进程' in busy['step'],busy
+   assert not (d/'container').exists()
+   (d/'container.busy').unlink()
    # Cancellation during image preparation takes effect before container creation.
    (d/'container.slow').touch();cancelled=call('/api/actions/start','POST',expected=202)['id'];call('/api/actions/cancel','POST',expected=202);assert wait(cancelled)['status']=='cancelled';assert not (d/'container').exists()
    id=cancelled

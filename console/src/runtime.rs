@@ -396,12 +396,8 @@ impl Runtime {
         }
         let rows = self.gpus().await?;
         for id in selected {
-            let row = rows
-                .iter()
-                .find(|g| &g.uuid == id)
-                .ok_or(format!("找不到 GPU {id}"))?;
-            if row.used_mib > 100 {
-                return Err(format!("GPU {id} 已使用 {} MiB，拒绝启动", row.used_mib));
+            if !rows.iter().any(|row| &row.uuid == id) {
+                return Err(format!("找不到 GPU {id}"));
             }
         }
         let out = execute(
@@ -411,8 +407,8 @@ impl Runtime {
         )
         .await?;
         let busy: HashSet<_> = out.lines().map(str::trim).collect();
-        if selected.iter().any(|id| busy.contains(id.as_str())) {
-            return Err("所选 GPU 存在计算进程".into());
+        if let Some(id) = selected.iter().find(|id| busy.contains(id.as_str())) {
+            return Err(format!("GPU {id} 存在计算进程，请选择其他卡或等待任务结束"));
         }
         Ok(())
     }
