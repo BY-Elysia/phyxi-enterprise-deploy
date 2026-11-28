@@ -15,7 +15,7 @@ cargo build --release --workspace --locked
 
 打开 `http://127.0.0.1:8765`。首次使用空状态目录启动时，用 `.phyxi-console/token` 中的开发访问令牌登录。启动控制台本身无需模型权重。可通过 `PHYXI_PORT` 和 `PHYXI_STATE_DIR` 指定其他端口和状态目录。
 
-**服务器安装。** 在 Ubuntu 22.04 或 24.04 上，使用预构建安装包部署控制台容器和同机的 systemd 执行器，以管理员密码登录。执行器负责访问模型目录、设备和 Docker，控制台容器通过 Unix socket 提交任务。[获取和校验安装包](docs/prebuilt-release.md) · [安装执行器与控制台](docs/executor-architecture.md)
+**服务器安装。** 在 Ubuntu 22.04 或 24.04 上，解压预构建安装包，执行 `sudo bash install.sh` 并按提示设置管理员密码。脚本自动导入镜像，启动控制台容器和同机的 systemd 执行器。执行器负责访问模型目录、设备和 Docker，控制台容器通过 Unix socket 提交任务。[获取和校验安装包](docs/prebuilt-release.md) · [安装执行器与控制台](docs/executor-architecture.md)
 
 ## 选择推理方式
 

@@ -10,7 +10,7 @@
 
 Linux AMD64 发布包的 `nvidia-toolkit/` 目录包含 NVIDIA Container Toolkit 和配套库，共四个 DEB。打包时从项目原用的 NVIDIA 官方仓库下载，逐个校验固定版本的 SHA256。
 
-将**整个发布包**传入服务器，按[宿主机执行器安装步骤](executor-architecture.md)运行 `scripts/install-executor.py`。安装器把工具包留在宿主机，之后可以移走解压目录。需要 GPU 容器时，在「服务器 → 软件与依赖」执行「安装 NVIDIA 容器工具」。执行器检查工作负载、校验文件，再从本地安装和配置 Docker。请在维护窗口操作，Docker 配置生效时可能短暂中断控制台。基础环境为 Ubuntu 22.04 或 24.04、Docker 和可用的 NVIDIA 驱动。只部署控制台或运行本机 vLLM 时可跳过这个任务。
+将**整个发布包**传入服务器，在解压目录运行 `sudo bash install.sh`。安装器把工具包留在宿主机，之后可以移走解压目录。需要 GPU 容器时，在「服务器 → 软件与依赖」执行「安装 NVIDIA 容器工具」。执行器检查工作负载、校验文件，再从本地安装和配置 Docker。请在维护窗口操作，Docker 配置生效时可能短暂中断控制台。基础环境为 Ubuntu 22.04 或 24.04、Docker 和可用的 NVIDIA 驱动。只部署控制台或运行本机 vLLM 时可跳过这个任务。
 
 优先从本机发起、让服务器直接下载（RUN_ID 使用成功工作流的运行编号）：
 
@@ -19,7 +19,7 @@ python3 scripts/fetch-console-release.py --run RUN_ID \
   --ssh root@SERVER --output /opt/phyxi-release-COMMIT_SHA
 ```
 
-本机需要已登录 gh；脚本核对成功工作流和提交 SHA，只把临时下载地址经 SSH stdin 传给服务器，GitHub 登录令牌不离开本机。服务器下载后核对源码版本、架构及镜像 SHA256，不启动容器；目标目录已存在会拒绝覆盖。随后使用下文 --bundle 指向该目录安装。
+本机需要已登录 gh；脚本核对成功工作流和提交 SHA，只把临时下载地址经 SSH stdin 传给服务器，GitHub 登录令牌不离开本机。服务器下载后核对源码版本、架构及镜像 SHA256，不启动容器；目标目录已存在会拒绝覆盖。随后进入该目录运行安装脚本。
 
 若服务器无法访问产物存储，可在本机先下载并传入服务器：
 
@@ -31,16 +31,15 @@ scp -r console-release root@SERVER:/opt/phyxi-release
 
 ### 安装控制台与宿主机执行器
 
-在服务器上以 root 身份进入解压目录。首次安装时准备一个权限为 `0600` 的管理员密码文件（至少 12 字节）。运行镜像导入命令，将最后一行输出的完整镜像 ID 赋给变量 `IMAGE_ID`。
+服务器需要 Docker Engine、Compose 插件、systemd 和 Python 3。在解压目录执行：
 
 ```bash
-cd /opt/phyxi-release
-python3 scripts/console-image.py --bundle .
-python3 scripts/install-executor.py --data-dir /srv/phyxi/data \
-  --image "$IMAGE_ID" --admin-password-file /root/phyxi-admin-password
+sudo bash install.sh
 ```
 
-更新现有执行器使用相同流程，省略 `--admin-password-file`。宿主机安装与维护见[执行器说明](executor-architecture.md)。
+首次安装时输入并确认 `admin` 密码（12–256 字节）。脚本校验并导入本地镜像，安装 systemd 执行器，启动控制台并等待健康检查通过。数据默认保存在 `/srv/phyxi/data`。控制台监听服务器的 `127.0.0.1:8765`。在自己的电脑运行 `ssh -L 18765:127.0.0.1:8765 用户名@服务器地址`，打开 `http://127.0.0.1:18765` 登录。
+
+再次运行会沿用数据目录和管理员密码。已健康运行的同版本会直接返回。升级前请等待当前任务结束；自定义模型目录和执行器配置见[执行器说明](executor-architecture.md)。
 
 ### 旧版直连 Docker 的控制台
 

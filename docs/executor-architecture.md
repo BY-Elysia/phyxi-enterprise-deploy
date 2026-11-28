@@ -21,13 +21,13 @@ Unix socket 权限 0660，目录 0750，由 root:phyxi-console 管理。内部�
 执行器仍是有高权限的可信组件：固定任务接口降低攻击面，并不等于沙箱。单机模式不实现跨服务器连接、mTLS 或多节点调度。
 
 ## 首次安装与更新
-首次由运维运行 `sudo python3 scripts/bootstrap-host.py --install`：检查已有驱动，仅在 Docker 缺失时从官方签名 APT 源安装 Docker 与 Compose；已有 Docker 不升级、不重启。显卡驱动缺失或现有 containerd/runc 包冲突时停止并说明原因，不自动卸载。初始化不安装 Toolkit/Nginx/vLLM。导入并校验发布镜像后执行：
+首次由运维运行 `sudo python3 scripts/bootstrap-host.py --install`：检查已有驱动，仅在 Docker 缺失时从官方签名 APT 源安装 Docker 与 Compose；已有 Docker 不升级、不重启。显卡驱动缺失或现有 containerd/runc 包冲突时停止并说明原因，不自动卸载。初始化不安装 Toolkit/Nginx/vLLM。解压预构建安装包后运行：
 
 ```bash
-sudo python3 scripts/install-executor.py --data-dir /srv/phyxi/data --image sha256:<已导入镜像ID> --admin-password-file /root/phyxi-admin-password
+sudo bash install.sh
 ```
 
-已有 admin.hash 的迁移/更新不需要密码文件。新安装密码文件应为 0600，用后删除。安装器提取相同发布镜像中的二进制，安装 systemd 服务和受限控制台容器。更新前等待任务完成，并创建加密备份；只有功能验证通过后才能删除旧版本。执行器启动失败时使用 systemd 日志诊断，不将失败解释为安装成功。
+首次安装在终端输入管理员密码。自动化安装可传入 `--admin-password-file` 指定权限为 0600 的密码文件。更新时沿用现有密码和数据目录。安装器提取相同发布镜像中的二进制，安装 systemd 服务和受限控制台容器。更新前等待任务完成，并创建加密备份；只有功能验证通过后才能删除旧版本。执行器启动失败时使用 systemd 日志诊断，不将失败解释为安装成功。
 
 新 compose 为 `deployment/compose.executor.yaml`，不要叠加旧的 `compose.gpu-utility.yaml`。`compose.console-only.yaml` 是迁移前兼容方式，不是新部署推荐入口。
 

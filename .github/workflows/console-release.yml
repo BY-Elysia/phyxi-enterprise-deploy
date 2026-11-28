@@ -9,6 +9,7 @@ on:
       - '.dockerignore'
       - 'deployment/**'
       - 'scripts/**'
+      - 'install.sh'
       - 'docs/prebuilt-release.md'
       - '.github/workflows/console-release.yml'
   workflow_dispatch:
@@ -66,6 +67,8 @@ jobs:
             docker run --rm --network none -v "$PWD/dist/nvidia-toolkit:/packages:ro" "ubuntu:$version" \
               sh -ec 'apt-get install -y --no-install-recommends --no-remove -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- /packages/*.deb && nvidia-ctk --version'
           done
+      - name: Verify one-command installation on the disposable host
+        run: sudo python3 scripts/test-oneclick-install.py dist
       - uses: actions/upload-artifact@v4
         with:
           name: phyxi-console-linux-amd64-${{ github.sha }}
