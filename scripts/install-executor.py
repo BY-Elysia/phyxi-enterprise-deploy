@@ -3,6 +3,7 @@
 Docker and driver must already exist. No model, Nginx or Toolkit is installed here.
 """
 import argparse, grp, json, os, pathlib, shutil, subprocess
+import nvidia_toolkit
 p=argparse.ArgumentParser()
 p.add_argument('--data-dir',type=pathlib.Path,required=True)
 p.add_argument('--download-dir',type=pathlib.Path,help='Default directory for new weight downloads; preserve on upgrade when omitted')
@@ -63,6 +64,10 @@ except KeyError:
     run(['groupadd','--system','phyxi-model-read'])
     model_gid=grp.getgrnam('phyxi-model-read').gr_gid
 install=pathlib.Path('/opt/phyxi-executor');install.mkdir(mode=0o755,exist_ok=True)
+toolkit_dir = None
+manifest_file = root / 'manifest.json'
+if manifest_file.is_file() and 'nvidia_toolkit_version' in json.loads(manifest_file.read_text()):
+    toolkit_dir = nvidia_toolkit.stage(root / 'nvidia-toolkit', install, output(['dpkg', '--print-architecture']))
 cid=output(['docker','create','--network','none',a.image])
 try:run(['docker','cp',cid+':/usr/local/bin/phyxi-console',str(install/'phyxi-console.new')])
 finally:run(['docker','rm',cid],stdout=subprocess.DEVNULL)
@@ -85,6 +90,8 @@ if (install/'phyxi-console').exists():shutil.copy2(install/'phyxi-console',insta
 (install/'phyxi-console.new').replace(install/'phyxi-console')
 config.mkdir(mode=0o700,exist_ok=True)
 settings={'PHYXI_ROLE':'executor','PHYXI_STATE_DIR':str(data),'PHYXI_EXECUTOR_SOCKET':'/run/phyxi/executor.sock','PHYXI_DOCKER_HOST':'unix:///var/run/docker.sock','PHYXI_MANAGED_SERVICES':'1','PHYXI_CONTROL_IMAGE':a.image,'PHYXI_GATEWAY_CONTAINER':'phyxi-managed-gateway','PHYXI_ENABLE_HOST_SETUP':'1'}
+if toolkit_dir:
+    settings['PHYXI_TOOLKIT_DEB_DIR'] = str(toolkit_dir)
 vllm_bins=prior_settings.get('PHYXI_VLLM_BIN','')
 if a.vllm_bin:
     vllm_bins=':'.join(str(path) for path in a.vllm_bin)

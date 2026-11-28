@@ -6,6 +6,12 @@
 
 安装包包含压缩镜像、manifest.json（源码提交、镜像 ID、架构、SHA256）、SHA256SUMS、安装脚本与 Compose 文件。不含编译工具链、数据库、证书或密码。Actions 产物保存 30 天；长期版本应由运维归档下载包。本期提供 Actions 构建产物，不自动创建 GitHub Release 标签。
 
+### 随包提供的 NVIDIA 容器工具
+
+Linux AMD64 发布包的 `nvidia-toolkit/` 目录包含 NVIDIA Container Toolkit 和配套库，共四个 DEB。打包时从项目原用的 NVIDIA 官方仓库下载，逐个校验固定版本的 SHA256。
+
+将**整个发布包**传入服务器，按[宿主机执行器安装步骤](executor-architecture.md)运行 `scripts/install-executor.py`。安装器把工具包留在宿主机，之后可以移走解压目录。需要 GPU 容器时，在「服务器 → 软件与依赖」执行「安装 NVIDIA 容器工具」。执行器检查工作负载、校验文件，再从本地安装和配置 Docker。请在维护窗口操作，Docker 配置生效时可能短暂中断控制台。基础环境为 Ubuntu 22.04 或 24.04、Docker 和可用的 NVIDIA 驱动。只部署控制台或运行本机 vLLM 时可跳过这个任务。
+
 优先从本机发起、让服务器直接下载（RUN_ID 使用成功工作流的运行编号）：
 
 ```bash
@@ -23,14 +29,20 @@ gh run download RUN_ID --repo BY-Elysia/phyxi-enterprise-deploy \
 scp -r console-release root@SERVER:/opt/phyxi-release
 ```
 
-服务器无需 Rust、Git 或访问 Docker Hub：
+### 安装控制台与宿主机执行器
+
+在服务器上以 root 身份进入解压目录。首次安装时准备一个权限为 `0600` 的管理员密码文件（至少 12 字节）。运行镜像导入命令，将最后一行输出的完整镜像 ID 赋给变量 `IMAGE_ID`。
 
 ```bash
 cd /opt/phyxi-release
-python3 scripts/bootstrap-console.py --data-dir /srv/phyxi/data --bundle . --gpu
+python3 scripts/console-image.py --bundle .
+python3 scripts/install-executor.py --data-dir /srv/phyxi/data \
+  --image "$IMAGE_ID" --admin-password-file /root/phyxi-admin-password
 ```
 
-脚本先校验镜像包 SHA256 和 Docker 主机架构，导入后核对实际镜像 ID，再交互初始化管理员。仅启动控制台，使用 `--no-build --pull never`；镜像下载/校验失败不会创建未完成的数据目录。Docker、驱动和 Toolkit 仍是宿主机基础条件。非 NVIDIA 环境省略 --gpu。
+更新现有执行器使用相同流程，省略 `--admin-password-file`。宿主机安装与维护见[执行器说明](executor-architecture.md)。
+
+### 旧版直连 Docker 的控制台
 
 也可使用已有镜像仓库（建议不可变提交标签或 digest）：
 
@@ -41,7 +53,7 @@ python3 scripts/bootstrap-console.py --data-dir /srv/phyxi/data \
 
 本地存在该镜像则直接复用，否则仅拉取一次；实际运行固定为解析到的镜像 ID，不在重启时追踪可变标签。初始化后的 `/srv/phyxi/data/console.env` 记录数据目录和固定镜像 ID，后续命令使用这个环境文件。
 
-## 更新已有控制台
+## 更新旧版直连 Docker 的控制台
 
 不要对已有目录再次运行初始化脚本。先验证新包并获取其固定镜像 ID：
 

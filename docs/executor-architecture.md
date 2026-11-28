@@ -34,7 +34,7 @@ sudo python3 scripts/install-executor.py --data-dir /srv/phyxi/data --image sha2
 ## 宿主机环境操作
 页面明确显示数据来自宿主机执行器，提供三个独立任务：
 
-1. 安装 NVIDIA 容器工具：检查 Ubuntu、驱动与 Docker；已安装且配置正常直接成功，不重复安装。缺失时使用 NVIDIA 官方签名 APT 源安装固定版本，不安装/更新驱动、CUDA Toolkit 或 Nginx。
+1. 安装 NVIDIA 容器工具：检查 Ubuntu、驱动与 Docker；已安装且配置正常直接成功，不重复安装。使用预构建安装包时，执行器从已暂存并校验的四个官方 DEB 安装固定版本。源码安装未提供离线包时沿用 NVIDIA 官方签名 APT 源，不安装/更新驱动、CUDA Toolkit 或 Nginx。
 2. 修复 Docker GPU 配置：需先安装 Toolkit，备份已有 daemon.json，再配置 NVIDIA runtime。涉及 Docker 重启，控制台会短暂断开；任务继续由宿主机执行器记录。
 3. 验证 GPU 容器访问：使用已经导入的固定控制镜像执行 nvidia-smi，禁用网络，不下载镜像，不加载模型；设置资源限制，超时清理任务专属容器。
 

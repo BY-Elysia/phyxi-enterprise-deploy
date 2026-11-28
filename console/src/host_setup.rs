@@ -65,6 +65,98 @@ async fn idle() -> Result<(), String> {
     }
     Ok(())
 }
+#[derive(serde::Deserialize)]
+struct Toolkit {
+    version: String,
+    packages: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+}
+
+async fn configure_toolkit_repository() -> Result<(), String> {
+    // Separate repository file; never overwrite an administrator's differing configuration.
+    let list = Path::new("/etc/apt/sources.list.d/phyxi-nvidia.list");
+    let source = "deb [signed-by=/etc/apt/keyrings/phyxi-nvidia.asc] https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH) /\n";
+    if list.exists() && fs::read_to_string(list).map_err(|e| e.to_string())? != source {
+        return Err("已有不同的 NVIDIA APT 源，请管理员检查".into());
+    }
+    fs::create_dir_all("/etc/apt/keyrings").map_err(|e| e.to_string())?;
+    run(
+        "curl",
+        &[
+            "--proto",
+            "=https",
+            "--tlsv1.2",
+            "-fsSL",
+            "--max-time",
+            "60",
+            "https://nvidia.github.io/libnvidia-container/gpgkey",
+            "-o",
+            "/etc/apt/keyrings/phyxi-nvidia.asc",
+        ],
+    )
+    .await?;
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(
+        "/etc/apt/keyrings/phyxi-nvidia.asc",
+        fs::Permissions::from_mode(0o644),
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(list, source).map_err(|e| e.to_string())?;
+    run("apt-get", &["update"]).await?;
+    Ok(())
+}
+
+async fn install_toolkit() -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let lock: Toolkit = serde_json::from_str(include_str!("../nvidia-toolkit.json"))
+        .expect("bundled NVIDIA package list");
+    let arch = run("dpkg", &["--print-architecture"]).await?;
+    let arch = arch.trim();
+    let packages = lock
+        .packages
+        .get(arch)
+        .ok_or("不支持的 NVIDIA 工具包架构")?;
+    let mut args = vec![
+        "install".to_owned(),
+        "-y".into(),
+        "--no-install-recommends".into(),
+    ];
+    if let Some(directory) = std::env::var_os("PHYXI_TOOLKIT_DEB_DIR") {
+        println!("使用发布包内的 NVIDIA 容器工具 {}", lock.version);
+        // APT must still acquire the local .debs; give it no remote package sources.
+        args.extend(
+            [
+                "-o",
+                "Dir::Etc::sourcelist=/dev/null",
+                "-o",
+                "Dir::Etc::sourceparts=-",
+                "--no-remove",
+            ]
+            .map(str::to_owned),
+        );
+        for (name, checksum) in packages {
+            let file = Path::new(&directory).join(format!("{name}_{}_{arch}.deb", lock.version));
+            let data = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            if format!("{:x}", Sha256::digest(data)) != *checksum {
+                return Err(format!("NVIDIA 离线包校验失败：{}", file.display()));
+            }
+            args.push(file.to_str().ok_or("离线包路径无效")?.to_owned());
+        }
+    } else {
+        configure_toolkit_repository().await?;
+        args.extend(
+            packages
+                .keys()
+                .map(|name| format!("{name}={}", lock.version)),
+        );
+    }
+    idle().await?;
+    run(
+        "apt-get",
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+    )
+    .await?;
+    Ok(())
+}
 pub async fn prepare(mode: &str) -> Result<(), String> {
     if !["install", "repair"].contains(&mode) {
         return Err("未知宿主机操作".into());
@@ -94,50 +186,7 @@ pub async fn prepare(mode: &str) -> Result<(), String> {
     }
     idle().await?;
     if !installed {
-        // Separate repository file; never overwrite an administrator's differing configuration.
-        let list = Path::new("/etc/apt/sources.list.d/phyxi-nvidia.list");
-        let source = "deb [signed-by=/etc/apt/keyrings/phyxi-nvidia.asc] https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH) /\n";
-        if list.exists() && fs::read_to_string(list).map_err(|e| e.to_string())? != source {
-            return Err("已有不同的 NVIDIA APT 源，请管理员检查".into());
-        }
-        fs::create_dir_all("/etc/apt/keyrings").map_err(|e| e.to_string())?;
-        run(
-            "curl",
-            &[
-                "--proto",
-                "=https",
-                "--tlsv1.2",
-                "-fsSL",
-                "--max-time",
-                "60",
-                "https://nvidia.github.io/libnvidia-container/gpgkey",
-                "-o",
-                "/etc/apt/keyrings/phyxi-nvidia.asc",
-            ],
-        )
-        .await?;
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(
-            "/etc/apt/keyrings/phyxi-nvidia.asc",
-            fs::Permissions::from_mode(0o644),
-        )
-        .map_err(|e| e.to_string())?;
-        fs::write(list, source).map_err(|e| e.to_string())?;
-        run("apt-get", &["update"]).await?;
-        idle().await?;
-        run(
-            "apt-get",
-            &[
-                "install",
-                "-y",
-                "--no-install-recommends",
-                "nvidia-container-toolkit=1.20.1-1",
-                "nvidia-container-toolkit-base=1.20.1-1",
-                "libnvidia-container-tools=1.20.1-1",
-                "libnvidia-container1=1.20.1-1",
-            ],
-        )
-        .await?;
+        install_toolkit().await?;
     }
     idle().await?;
     let daemon = Path::new("/etc/docker/daemon.json");

@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import tarfile
 
+import nvidia_toolkit
+
 p = argparse.ArgumentParser()
 p.add_argument('--image', required=True)
 p.add_argument('--revision', required=True)
@@ -39,11 +41,16 @@ with tarfile.open(archive, 'r:gz') as saved:
     entry = json.load(saved.extractfile('manifest.json'))[0]
     config_file = saved.extractfile(entry['Config'])
     config_id = 'sha256:'+hashlib.sha256(config_file.read()).hexdigest()
-manifest = {'config_id': config_id, 'format': 1, 'revision': a.revision, 'image': a.image, 'image_id': info['Id'],
+toolkit = a.output / 'nvidia-toolkit'
+arch = info['Architecture']
+nvidia_toolkit.collect(toolkit, arch)
+manifest = {'nvidia_toolkit_version': nvidia_toolkit.LOCK['version'], 'config_id': config_id, 'format': 1, 'revision': a.revision, 'image': a.image, 'image_id': info['Id'],
             'platform': 'linux/'+info['Architecture'], 'sha256': digest.hexdigest()}
 (a.output/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
-(a.output/'SHA256SUMS').write_text(digest.hexdigest()+'  console-image.tar.gz\n')
-for name in ['scripts/bootstrap-console.py', 'scripts/console-image.py', 'scripts/fetch-console-release.py',
+checksums = [digest.hexdigest() + '  console-image.tar.gz']
+checksums.extend(f'{digest}  nvidia-toolkit/{name}' for name, digest in nvidia_toolkit.packages(arch).items())
+(a.output/'SHA256SUMS').write_text('\n'.join(checksums)+'\n')
+for name in ['scripts/nvidia_toolkit.py', 'console/nvidia-toolkit.json', 'scripts/bootstrap-console.py', 'scripts/console-image.py', 'scripts/fetch-console-release.py',
              'deployment/compose.console-only.yaml', 'deployment/compose.gpu-utility.yaml',
              'deployment/compose.executor.yaml', 'deployment/phyxi-executor.service',
              'scripts/install-executor.py', 'scripts/bootstrap-host.py', 'scripts/backup-executor.py', 'docs/executor-architecture.md',

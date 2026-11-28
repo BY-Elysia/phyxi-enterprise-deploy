@@ -11,6 +11,7 @@ import sys
 import unittest
 import io
 import zipfile
+import nvidia_toolkit
 from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location('images',Path(__file__).with_name('console-image.py'))
@@ -86,6 +87,38 @@ elif args[0]=='compose' and '--set-admin' in args:assert len(sys.stdin.read())>=
                 up=next(c for c in calls if 'up' in c)
                 self.assertIn('--no-build',up)
                 self.assertEqual(up[up.index('--pull')+1],'never')
+
+class OfflineToolkit(unittest.TestCase):
+    def test_verified_staging_is_repeatable_and_rejects_damaged_update(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / 'release'
+            archive.mkdir()
+            data = b'fixture package'
+            sums = {'example_1_amd64.deb': hashlib.sha256(data).hexdigest()}
+            with patch.object(nvidia_toolkit, 'packages', return_value=sums):
+                package = archive / next(iter(sums))
+                package.write_bytes(data)
+                installed = nvidia_toolkit.stage(archive, root, 'amd64')
+                self.assertEqual(nvidia_toolkit.stage(archive, root, 'amd64'), installed)
+                package.write_bytes(b'corrupt')
+                with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                    nvidia_toolkit.stage(archive, root, 'amd64')
+                self.assertEqual((installed / package.name).read_bytes(), data)
+                package.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    nvidia_toolkit.stage(archive, root, 'amd64')
+
+    def test_package_sets_match_release_architecture(self):
+        for arch in ('amd64', 'arm64'):
+            packages = nvidia_toolkit.packages(arch)
+            self.assertEqual(len(packages), 4)
+            for name, digest in packages.items():
+                self.assertTrue(name.endswith('_' + arch + '.deb'))
+                self.assertRegex(digest, '^[0-9a-f]{64}$')
+        with self.assertRaisesRegex(ValueError, 'No NVIDIA toolkit'):
+            nvidia_toolkit.packages('unsupported')
+
 
 class DownloadValidation(unittest.TestCase):
     def test_bundle_paths_and_checksum(self):

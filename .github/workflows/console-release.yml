@@ -60,6 +60,12 @@ jobs:
           python3 scripts/console-image.py --bundle dist
           # Exercise the release binary without publishing ports or starting other services.
           printf 'release-test-password-not-for-deployment' | docker run --rm -i "$RELEASE_IMAGE" --set-admin
+      - name: Install bundled toolkit without network
+        run: |
+          for version in 22.04 24.04; do
+            docker run --rm --network none -v "$PWD/dist/nvidia-toolkit:/packages:ro" "ubuntu:$version" \
+              sh -ec 'apt-get install -y --no-install-recommends --no-remove -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- /packages/*.deb && nvidia-ctk --version'
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: phyxi-console-linux-amd64-${{ github.sha }}
