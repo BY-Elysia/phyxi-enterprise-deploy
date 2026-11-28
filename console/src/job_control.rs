@@ -32,8 +32,9 @@ impl Jobs {
         {
             return Err("该资源已有任务运行，请等待完成".into());
         }
-        if jobs.len() >= 3 {
-            return Err("已有 3 个下载任务运行，请等待其中一个完成".into());
+        let limit = crate::limits::positive("PHYXI_MAX_BACKGROUND_JOBS", 3)?;
+        if jobs.len() as u64 >= limit {
+            return Err(format!("后台任务已达并发上限 {limit}"));
         }
         let cancel = Arc::new(AtomicBool::new(false));
         jobs.insert(

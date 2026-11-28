@@ -1,4 +1,3 @@
-mod access;
 mod admin;
 mod artifacts;
 mod backup;
@@ -6,10 +5,17 @@ mod catalog;
 mod catalog_api;
 mod certificate_api;
 mod command;
+mod developer_portal;
+mod developer_store;
 mod docker;
 mod gateway_api;
+mod limits;
+mod usage_analytics;
 mod vllm;
 mod workspace_api;
+mod workspace_provider;
+mod workspace_release;
+mod workspace_store;
 use catalog_api::{
     catalog_delete, catalog_get, catalog_put, deployment_preview, image_status, resolve_action,
     Scope,
@@ -17,11 +23,13 @@ use catalog_api::{
 mod config;
 mod download_progress;
 mod download_storage;
+mod engine_metrics;
 mod environment;
 mod executor;
 mod gateway;
 mod gateway_container;
 mod generation;
+mod gpu_processes;
 mod host_metrics;
 mod host_setup;
 mod image_sources;
@@ -31,6 +39,7 @@ mod local_models;
 mod model_storage;
 mod monitor;
 mod native_inference;
+mod native_owner;
 mod presets;
 mod process;
 mod pull_terminal;
@@ -46,7 +55,7 @@ use axum::{
     extract::{Path, Query, Request, State},
     http::{header, StatusCode},
     middleware::{self, Next},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -125,6 +134,11 @@ async fn auth(State(a): State<App>, request: Request, next: Next) -> Response {
             &action,
             response.status().as_u16(),
             source.as_deref(),
+            response
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|h| h.to_str().ok())
+                .and_then(|s| s.strip_prefix("/api/jobs/")),
         );
     }
     response
@@ -186,7 +200,7 @@ fn router(app: App) -> Router {
         )
         .route(
             "/workspaces/{id}/credential",
-            get(workspace_api::credential_status).post(workspace_api::credential_change),
+            get(|| async { StatusCode::GONE }).post(|| async { StatusCode::GONE }),
         )
         .route(
             "/gateways/{id}/certificate",
@@ -202,12 +216,6 @@ fn router(app: App) -> Router {
             "/gateways/{id}/csr",
             get(certificate_api::csr_download).post(certificate_api::csr_create),
         )
-        .route(
-            "/audit",
-            get(|State(a): State<App>| async move {
-                a.store.audit_rows().map(Json).map_err(Error::from)
-            }),
-        )
         .route("/presets", get(|| async { Json(presets::list()) }))
         .route("/models/{id}/status", get(catalog_api::model_status))
         .route("/models/local-paths", get(catalog_api::local_model_paths))
@@ -216,7 +224,16 @@ fn router(app: App) -> Router {
             "/catalog/{kind}/{id}",
             axum::routing::put(catalog_put).delete(catalog_delete),
         )
+        .route(
+            "/deployments/{id}/performance",
+            get(engine_metrics::history),
+        )
         .route("/deployments/{id}/preview", get(deployment_preview))
+        .route("/workspaces/{id}/preview", post(workspace_api::preview))
+        .route(
+            "/workspaces/{id}/preview/{job}",
+            get(workspace_api::preview_result),
+        )
         .route(
             "/workspaces/{id}/export",
             get(workspace_api::workspace_export),
@@ -227,17 +244,71 @@ fn router(app: App) -> Router {
         .route("/gpus", get(gpus))
         .route("/environment", get(environment_get))
         .route("/gateway", get(gateway_get).put(gateway_save))
+        .route(
+            "/workspaces/{id}/release",
+            get(workspace_release::show).post(workspace_release::apply),
+        )
+        .route(
+            "/workspaces/{id}/members",
+            get(workspace_release::members).post(workspace_release::issue),
+        )
+        .route(
+            "/workspaces/{id}/members/{member}",
+            axum::routing::delete(workspace_release::disable).put(workspace_release::enable),
+        )
+        .route(
+            "/workspaces/{id}/keys/{key}",
+            axum::routing::delete(workspace_release::revoke),
+        )
+        .route(
+            "/workspaces/{id}/invitations",
+            post(workspace_release::invite),
+        )
+        .route(
+            "/workspaces/{id}/teams",
+            get(workspace_release::teams).post(workspace_release::create_team),
+        )
+        .route(
+            "/workspaces/{id}/teams/{team}/members",
+            get(workspace_release::team_members).post(workspace_release::add_team_member),
+        )
+        .route(
+            "/workspaces/{id}/members/{member}/keys",
+            get(workspace_release::member_keys),
+        )
+        .route(
+            "/workspaces/{id}/teams/{team}",
+            axum::routing::delete(workspace_release::remove_team),
+        )
+        .route(
+            "/workspaces/{id}/teams/{team}/members/{member}",
+            axum::routing::delete(workspace_release::remove_member),
+        )
+        .route("/teams/{team}/projects", get(developer_portal::projects))
+        .route("/teams", get(developer_portal::teams))
+        .route(
+            "/workspaces/{id}/grants/{team}",
+            axum::routing::put(developer_portal::grant).delete(developer_portal::grant),
+        )
+        .route(
+            "/workspaces/{id}/members/{member}/activation",
+            post(developer_portal::activate_link),
+        )
+        .route("/members", get(workspace_release::directory))
+        .route("/usage", get(workspace_release::usage))
         .route("/reports", get(reports))
         .route("/services", get(service_status))
-        .route("/services/{component}/logs", get(service_logs))
+        .route("/services/gateway/logs", get(gateway_logs))
         .route("/telemetry", get(telemetry_get))
         .route("/monitor", get(monitor_get))
+        .route("/monitor/latest", get(monitor_latest))
         .route("/monitor/gpus", get(gpu_monitor_get))
         .route("/metrics", get(metrics))
         .route("/model-metrics", get(model_metrics))
         .route("/status", get(status))
         .route("/logs", get(logs))
         .route("/jobs", get(jobs))
+        .route("/jobs/{id}", get(job_detail))
         .route("/jobs/{id}/events", get(events))
         .route("/actions/{action}", post(action));
     let api = if executor::proxy() {
@@ -245,7 +316,14 @@ fn router(app: App) -> Router {
     } else {
         api
     };
-    let api = api.layer(middleware::from_fn_with_state(app.clone(), auth));
+    let api = api
+        .route(
+            "/audit",
+            get(|State(a): State<App>| async move {
+                a.store.audit_rows().map(Json).map_err(Error::from)
+            }),
+        )
+        .layer(middleware::from_fn_with_state(app.clone(), auth));
     Router::new()
         .route("/api/auth/info", get(admin::info))
         .route("/api/auth/login", post(admin::login))
@@ -256,70 +334,20 @@ fn router(app: App) -> Router {
                 if a.admin.as_ref().is_some_and(|admin| !admin.authorize(&headers, false)) {
                     return axum::response::Redirect::to("/login").into_response();
                 }
-                Html(include_str!("../web/index.html")).into_response()
+                web_assets::page_asset("/",&headers)
             }),
         )
-        .route(
-            "/login",
-            get(|| async { Html(include_str!("../web/login.html")) }),
-        )
-        .route(
-            "/login.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/login.js"),
-                )
-            }),
-        )
-        .route(
-            "/model-path-picker.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/model-path-picker.js"),
-                )
-            }),
-        )
-        .route(
-            "/app.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/app.js"),
-                )
-            }),
-        )
-        .route(
-            "/style.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                    include_str!("../web/style.css"),
-                )
-            }),
-        )
+        .route("/login",get(web_assets::static_asset))
+        .route("/login.js",get(web_assets::static_asset))
+        .route("/app.js",get(web_assets::static_asset))
+        .route("/select.css",get(web_assets::static_asset))
+        .route("/style.css",get(web_assets::static_asset))
+        .route("/model-path-picker.js",get(web_assets::static_asset))
+        .route("/server-monitor.js",get(web_assets::static_asset))
+        .route("/server-monitor.css",get(web_assets::static_asset))
         .route("/brands/qwen.webp", get(|| async { ([(header::CONTENT_TYPE, "image/webp")], include_bytes!("../web/brands/qwen.webp").as_slice()) }))
         .route("/brands/glm.webp", get(|| async { ([(header::CONTENT_TYPE, "image/webp")], include_bytes!("../web/brands/glm.webp").as_slice()) }))
         .route("/brands/deepseek.webp", get(|| async { ([(header::CONTENT_TYPE, "image/webp")], include_bytes!("../web/brands/deepseek.webp").as_slice()) }))
-        .route(
-            "/server-monitor.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../web/server-monitor.js"),
-                )
-            }),
-        )
-        .route(
-            "/server-monitor.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                    include_str!("../web/server-monitor.css"),
-                )
-            }),
-        )
         .route("/ui/{*path}", get(web_assets::module))
         .nest("/api", api)
         .layer(axum::extract::DefaultBodyLimit::max(16384))
@@ -343,25 +371,45 @@ async fn model_metrics(State(a): State<App>) -> Result<Json<Value>> {
     }
     Ok(Json(json!({"text":text})))
 }
-async fn monitor_get(State(a): State<App>) -> Result<Json<Value>> {
-    Ok(Json(monitor::history(&a.store)?))
+async fn monitor_latest(State(a): State<App>) -> Result<Json<Value>> {
+    Ok(Json(a.store.monitor_latest()?))
 }
 #[derive(Deserialize)]
 struct MonitorRange {
     seconds: Option<i64>,
+    #[serde(default)]
+    after: i64,
+}
+impl MonitorRange {
+    fn history(&self, store: &Store, gpu: bool) -> Result<Json<Value>> {
+        let seconds = self.seconds.unwrap_or(if gpu { 3600 } else { 86400 });
+        let bucket = match (seconds, gpu) {
+            (86400, false) if self.seconds.is_none() => 1,
+            (3600, true) => 10,
+            (3600, false) => 15,
+            (21600, _) => 60,
+            (86400, _) => 180,
+            _ => return Err("监控时间范围只支持 1、6 或 24 小时".to_string().into()),
+        };
+        if self.after < 0 {
+            return Err("采样时间不能为负数".to_string().into());
+        }
+        Ok(Json(
+            store.monitor_history(gpu, seconds, bucket, self.after)?,
+        ))
+    }
+}
+async fn monitor_get(
+    State(a): State<App>,
+    Query(range): Query<MonitorRange>,
+) -> Result<Json<Value>> {
+    range.history(&a.store, false)
 }
 async fn gpu_monitor_get(
     State(a): State<App>,
     Query(range): Query<MonitorRange>,
 ) -> Result<Json<Value>> {
-    let seconds = range.seconds.unwrap_or(3600);
-    let bucket = match seconds {
-        3600 => 10,
-        21600 => 60,
-        86400 => 180,
-        _ => return Err("监控时间范围只支持 1、6 或 24 小时".to_string().into()),
-    };
-    Ok(Json(a.store.gpu_history(seconds, bucket)?))
+    range.history(&a.store, true)
 }
 async fn telemetry_get(State(a): State<App>) -> Result<Json<Value>> {
     Ok(Json(a.store.setting("telemetry")?))
@@ -388,10 +436,17 @@ async fn gateway_save(
     )?;
     Ok(Json(json!({"saved":true})))
 }
-async fn service_logs(State(a): State<App>, Path(component): Path<String>) -> Result<Json<Value>> {
-    Ok(Json(
-        json!({"text":services::logs(&a.runtime,&component).await?}),
-    ))
+async fn gateway_logs(State(a): State<App>) -> Result<Json<Value>> {
+    if gateway_container::name().is_some() || services::enabled() {
+        let text = gateway_container::logs(&a.gateway).await?;
+        return Ok(Json(json!({"text":text})));
+    }
+    let text = match process::log_tail(&a.gateway.dir.join("error.log")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.to_string().into()),
+    };
+    Ok(Json(json!({"text":text,"source":"native_gateway"})))
 }
 async fn service_status(State(a): State<App>) -> Result<Json<Value>> {
     Ok(Json(services::status(&a.runtime).await?))
@@ -431,18 +486,29 @@ async fn logs(State(a): State<App>) -> Result<Json<Value>> {
 async fn jobs(State(a): State<App>) -> Result<Json<Value>> {
     let mut rows = Vec::new();
     for job in a.store.jobs()? {
-        let mut row = serde_json::to_value(&job).map_err(|e| e.to_string())?;
-        row["composition"] = a.store.setting(&format!("composition:{}", job.id))?;
-        let mut progress = a.store.setting(&format!("progress:{}", job.id))?;
-        if let Some(object) = progress.as_object_mut() {
-            object.remove("pending");
-            object.remove("escape_state");
-            object.remove("expected_bytes");
-        }
-        row["progress"] = progress;
-        rows.push(row);
+        rows.push(job_view(&a.store, &job)?);
     }
     Ok(Json(json!(rows)))
+}
+fn job_view(store: &store::Store, job: &store::Job) -> Result<Value> {
+    let mut row = serde_json::to_value(job).map_err(|e| e.to_string())?;
+    row["composition"] = store.setting(&format!("composition:{}", job.id))?;
+    let mut progress = store.setting(&format!("progress:{}", job.id))?;
+    if let Some(object) = progress.as_object_mut() {
+        object.remove("pending");
+        object.remove("escape_state");
+        object.remove("expected_bytes");
+    }
+    row["progress"] = progress;
+    Ok(row)
+}
+async fn job_detail(State(a): State<App>, Path(id): Path<String>) -> Result<Json<Value>> {
+    let job = a
+        .store
+        .jobs_matching(Some(&id))?
+        .pop()
+        .ok_or_else(|| Error(StatusCode::NOT_FOUND, "找不到这条任务".into()))?;
+    Ok(Json(job_view(&a.store, &job)?))
 }
 #[derive(Deserialize)]
 struct Cursor {
@@ -466,16 +532,13 @@ async fn action(
     State(a): State<App>,
     Path(action): Path<String>,
     Query(scope): Query<Scope>,
-) -> Result<(StatusCode, Json<Value>)> {
+) -> Result<Response> {
     if action == "cancel" {
         let id = a
             .jobs
             .cancel(scope.job_id.as_deref())
             .map_err(|e| Error(StatusCode::CONFLICT, e))?;
-        return Ok((
-            StatusCode::ACCEPTED,
-            Json(json!({"cancelling":true,"id":id})),
-        ));
+        return Ok(accepted_job(&id, json!({"cancelling":true,"id":id})));
     }
 
     if !tasks::ACTIONS.contains(&action.as_str()) {
@@ -532,7 +595,7 @@ async fn action(
     a.store
         .set_setting(&format!("composition:{id}"), &context)?;
     a.store.create(&id, &action, &c)?;
-    let response = json!({"id":id});
+    let response = accepted_job(&id, json!({"id":id}));
     tokio::spawn(async move {
         let (_read, _write) = (read, write);
         let _lease = lease;
@@ -547,14 +610,14 @@ async fn action(
         )
         .await;
         let (status, detail) = match result {
-            Ok(()) => {
+            Ok(detail) => {
                 if action == "gateway_start" || action == "gateway_apply" {
                     let _ = a.store.set_setting("active_gateway", &context);
                 }
                 if action == "gateway_stop" {
                     let _ = a.store.set_setting("active_gateway", &Value::Null);
                 }
-                ("succeeded", "执行完成".into())
+                ("succeeded", detail)
             }
             Err(e) => {
                 let state = if e == "任务已取消" {
@@ -573,7 +636,15 @@ async fn action(
             eprintln!("Task {id} persistence failed: {e}");
         }
     });
-    Ok((StatusCode::ACCEPTED, Json(response)))
+    Ok(response)
+}
+fn accepted_job(id: &str, body: Value) -> Response {
+    (
+        StatusCode::ACCEPTED,
+        [(header::LOCATION, format!("/api/jobs/{id}"))],
+        Json(body),
+    )
+        .into_response()
 }
 pub(crate) fn private_file(path: &std::path::Path) -> std::io::Result<String> {
     match fs::read_to_string(path) {
@@ -603,9 +674,6 @@ pub(crate) fn private_file(path: &std::path::Path) -> std::io::Result<String> {
 }
 #[tokio::main(worker_threads = 2)]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() == Some("--access") {
-        return access::serve().await.map_err(Into::into);
-    }
     if std::env::args().nth(1).as_deref() == Some("--prepare-host") {
         return environment::prepare_host().await.map_err(Into::into);
     }
@@ -613,6 +681,12 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         return host_setup::prepare(&std::env::args().nth(2).unwrap_or_default())
             .await
             .map_err(Into::into);
+    }
+    if !matches!(
+        std::env::args().nth(1).as_deref(),
+        None | Some("--restore" | "--set-admin" | "--backup")
+    ) {
+        return Err("未知启动参数".into());
     }
     let data = PathBuf::from(std::env::var("PHYXI_STATE_DIR").unwrap_or(".phyxi-console".into()));
     if std::env::args().nth(1).as_deref() == Some("--restore") {
@@ -697,6 +771,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     };
     if !executor::proxy() {
         catalog::migrate(&app.store)?;
+        workspace_release::migrate(&app.store)?;
+        workspace_provider::start(app.clone()).await?;
+        engine_metrics::start(app.clone());
         telemetry::start(app.store.clone(), app.runtime.clone());
         monitor::start(app.store.clone(), data.clone());
     }

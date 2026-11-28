@@ -84,7 +84,7 @@ subprocess.run(['systemctl','stop','phyxi-executor'],check=False,stderr=subproce
 if (install/'phyxi-console').exists():shutil.copy2(install/'phyxi-console',install/'phyxi-console.previous')
 (install/'phyxi-console.new').replace(install/'phyxi-console')
 config.mkdir(mode=0o700,exist_ok=True)
-settings={'PHYXI_ROLE':'executor','PHYXI_STATE_DIR':str(data),'PHYXI_EXECUTOR_SOCKET':'/run/phyxi/executor.sock','PHYXI_DOCKER_HOST':'unix:///var/run/docker.sock','PHYXI_MANAGED_SERVICES':'1','PHYXI_CONTROL_IMAGE':a.image,'PHYXI_GATEWAY_CONTAINER':'phyxi-managed-gateway','PHYXI_ACCESS_URL':'http://127.0.0.1:8766','PHYXI_ACCESS_ADMIN_FILE':str(data/'service-secrets/access.token'),'PHYXI_ENABLE_HOST_SETUP':'1'}
+settings={'PHYXI_ROLE':'executor','PHYXI_STATE_DIR':str(data),'PHYXI_EXECUTOR_SOCKET':'/run/phyxi/executor.sock','PHYXI_DOCKER_HOST':'unix:///var/run/docker.sock','PHYXI_MANAGED_SERVICES':'1','PHYXI_CONTROL_IMAGE':a.image,'PHYXI_GATEWAY_CONTAINER':'phyxi-managed-gateway','PHYXI_ENABLE_HOST_SETUP':'1'}
 vllm_bins=prior_settings.get('PHYXI_VLLM_BIN','')
 if a.vllm_bin:
     vllm_bins=':'.join(str(path) for path in a.vllm_bin)

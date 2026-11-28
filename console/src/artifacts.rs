@@ -104,7 +104,7 @@ fn endpoint(value: &str) -> Result<&str, String> {
 }
 pub fn source_endpoint(s: &Source) -> Result<String, String> {
     let configured = if s.endpoint.is_empty() {
-        std::env::var("PHYXI_HF_ENDPOINT").unwrap_or_else(|_| "https://hf-mirror.com".into())
+        std::env::var("PHYXI_HF_ENDPOINT").unwrap_or_else(|_| "https://huggingface.co".into())
     } else {
         s.endpoint.clone()
     };
@@ -345,6 +345,7 @@ pub async fn download(
             if fs::symlink_metadata(&partial).is_ok_and(|m| m.file_type().is_symlink()) {
                 return Err("下载临时文件为符号链接".into());
             }
+            let timeout = crate::limits::positive("PHYXI_WEIGHT_FILE_TIMEOUT_SECONDS", 7200)?;
             let mut cmd = Command::new("curl");
             cmd.args([
                 "--fail",
@@ -354,7 +355,7 @@ pub async fn download(
                 "--retry",
                 "2",
                 "--max-time",
-                "7200",
+                &timeout.to_string(),
                 "--output",
             ])
             .arg(&partial)
@@ -364,7 +365,7 @@ pub async fn download(
                 s.revision,
                 name.replace(' ', "%20")
             ));
-            let transfer = execute(cmd, Some((store.clone(), id.into())), 7210);
+            let transfer = execute(cmd, Some((store.clone(), id.into())), timeout + 10);
             tokio::pin!(transfer);
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
             let mut previous = (std::time::Instant::now(), 0u64);

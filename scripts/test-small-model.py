@@ -54,7 +54,7 @@ def main():
    action('publish',success=False)
    g=call('/gateway')['config'];g['port']=ports[2];call('/gateway','PUT',g)
    action('certificate');action('gateway_start');action('publish');reports=call('/reports');assert reports['verification']['via_gateway'];assert len(reports['releases'])==1
-   export=pathlib.Path(reports['releases'][0]['export_directory']);assert {x.name for x in export.iterdir()}=={'company-ca.pem','workstation.token','endpoint.json','opencode-2.2.json'}
+   export=pathlib.Path(reports['releases'][0]['export_directory']);assert {x.name for x in export.iterdir()}=={'company-ca.pem','endpoint.json','opencode-2.2.json'}
    assert json.loads((export/'endpoint.json').read_text())['model']==c['model_name']
    # A changed draft must never be recorded as the running/verified release.
    c['max_model_len']=1024;call('/config','PUT',c);action('publish',success=False);assert len(call('/reports')['releases'])==1

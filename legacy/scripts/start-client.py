@@ -4,7 +4,7 @@ import os,json,subprocess,socket,secrets,time,re,sys,argparse,urllib.parse
 parser=argparse.ArgumentParser()
 parser.add_argument('--root',required=True);parser.add_argument('--binary',required=True)
 parser.add_argument('--base-url',required=True);parser.add_argument('--ca',required=True)
-parser.add_argument('--token-file',required=True);parser.add_argument('--model',default='glm-5.3-flash')
+parser.add_argument('--token-file',required=True);parser.add_argument('--model',required=True)
 args=parser.parse_args()
 root=Path(args.root).resolve();root.mkdir(mode=0o700,parents=True,exist_ok=True)
 private=root/'opencode-gateway';private.mkdir(mode=0o700,exist_ok=True)

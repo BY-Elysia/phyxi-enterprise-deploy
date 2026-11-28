@@ -120,17 +120,17 @@ def main():
                 page.screenshot(path=str(evidence/'certificates-mobile.png'))
                 assert page.locator('#certificate-editor').evaluate('(e)=>e.scrollWidth<=e.clientWidth+1')
                 page.locator('#certificate-close').click()
-                expect(page.locator('#gateway-workflow')).to_contain_text('选择要提供服务的模型')
+                expect(page.locator('#gateway-workflow')).to_contain_text('准备完成')
                 # UI state matrix is a browser fixture; it makes no claims of running a GPU or gateway.
                 simulated={'certificate_ready':True,'self_signed':False,'deployment':'demo','model_ready':True,'services_ready':True,'running':False,'other_running':False,'changed':False,'online_apply':True,'busy':False}
                 page.route('**/api/gateways/*/readiness',lambda route:route.fulfill(json=simulated))
-                cases=[({},'启动网关'),({'model_ready':False},'前往启动模型'),({'model_ready':True,'services_ready':False},'准备服务'),({'services_ready':True,'running':True,'changed':True},'使新配置生效（无需重启）'),({'changed':False},'测试连接'),({'changed':True,'online_apply':False},'停止网关（之后需重新启动）'),({'busy':True},None),({'busy':False,'other_running':True,'running':False},'返回入口列表')]
+                cases=[({},None),({'model_ready':False},'前往启动模型'),({'model_ready':True,'services_ready':False},'准备服务'),({'services_ready':True,'running':True,'changed':True},'使新配置生效（无需重启）'),({'changed':False},'前往验收'),({'changed':True,'online_apply':False},None),({'busy':True},None),({'busy':False,'other_running':True,'running':False},'返回入口列表')]
                 for change,label in cases:
                     simulated.update(change);page.reload()
                     expect(page.locator('#gateway-workflow')).to_be_visible()
                     if label:expect(page.locator('#gateway-workflow .primary')).to_have_text(label)
                     else:expect(page.locator('#gateway-workflow .primary')).to_have_count(0)
-                    assert page.locator('#selected-actions .primary').count()==0
+                    expect(page.locator('#selected-actions').get_by_role('button',name='停止网关' if simulated['running'] else '启动网关',exact=True)).to_be_visible()
                     assert '→' not in page.locator('#selected-info').inner_text()
                     assert '其他入口运行中' not in page.locator('#gateway-workflow').inner_text()
                 simulated.update(other_running=False,running=True,changed=True,online_apply=True)
@@ -140,12 +140,14 @@ def main():
                 page.set_viewport_size({'width':390,'height':844})
                 page.screenshot(path=str(evidence/'gateway-guided-mobile.png'))
                 assert page.locator('#gateway-workflow').evaluate('(e)=>e.scrollWidth<=e.clientWidth+1')
-                # List controls route to the selected gateway only; network mutations are mocked here.
+                # Detail controls route to the selected gateway only; network mutations are mocked here.
                 page.set_viewport_size({'width':1440,'height':1050})
                 page.goto(base+'/#gateways')
                 row=page.locator('#records .resource-card').filter(has_text='网关证书浏览器测试')
                 expect(row.locator('.gateway-list-state')).to_contain_text('运行中')
-                expect(row.get_by_role('button',name='停止网关',exact=True)).to_be_enabled()
+                expect(row.get_by_role('button',name='停止网关',exact=True)).to_have_count(0)
+                row.get_by_role('button',name='查看详情',exact=True).click()
+                detail=page.locator('#selection-panel')
                 calls=[]
                 def action_route(route):
                     calls.append(route.request.url)
@@ -154,27 +156,26 @@ def main():
                     elif '/gateway_apply?' in route.request.url:simulated.update(changed=False)
                     route.fulfill(json={'id':'ui-action-fixture'})
                 page.route('**/api/actions/**',action_route)
-                row.get_by_role('button',name='停止网关',exact=True).click()
+                detail.get_by_role('button',name='停止网关',exact=True).click()
                 expect(page.locator('#action-confirm')).to_be_visible()
                 assert not calls
                 page.locator('#confirm-accept').click()
-                expect(row.get_by_role('button',name='启动网关',exact=True)).to_be_enabled()
-                row.get_by_role('button',name='启动网关',exact=True).click()
-                expect(row.locator('.gateway-list-state')).to_contain_text('运行中')
+                expect(detail.get_by_role('button',name='启动网关',exact=True)).to_be_enabled()
+                detail.get_by_role('button',name='启动网关',exact=True).click()
+                expect(detail.get_by_role('button',name='停止网关',exact=True)).to_be_enabled()
                 assert len(calls)==2 and '/gateway_stop?' in calls[0] and '/gateway_start?' in calls[1]
                 simulated.update(changed=True)
-                page.reload();expect(row.get_by_role('button',name='使新配置生效（无需重启）',exact=True)).to_be_visible()
-                page.screenshot(path=str(evidence/'gateway-list-desktop.png'))
-                row.get_by_role('button',name='使新配置生效（无需重启）',exact=True).click()
-                expect(row.get_by_role('button',name='使新配置生效（无需重启）',exact=True)).to_have_count(0)
+                page.reload();expect(detail.get_by_role('button',name='使新配置生效（无需重启）',exact=True)).to_be_visible()
+                page.screenshot(path=str(evidence/'gateway-actions-desktop.png'))
+                detail.get_by_role('button',name='使新配置生效（无需重启）',exact=True).click()
+                expect(detail.get_by_role('button',name='使新配置生效（无需重启）',exact=True)).to_have_count(0)
                 assert '/gateway_apply?' in calls[-1]
                 simulated.update(running=False,other_running=True)
-                page.reload();expect(row.get_by_role('button',name='启动网关',exact=True)).to_be_disabled()
-                expect(row.locator('.gateway-list-state')).to_contain_text('请先停止')
+                page.reload();expect(detail.get_by_role('button',name='启动网关',exact=True)).to_be_disabled()
+                expect(detail).to_contain_text('当前入口暂时无法启动')
                 simulated.update(other_running=False,certificate_ready=False,impact={'kind':'certificate_reissue','title':'需要重新签发证书','application':'start','application_message':'启动时生效','certificate_message':'证书未覆盖新地址','changes':[]})
-                page.reload();expect(row.locator('.gateway-list-state')).to_contain_text('需要重新签发证书')
-                expect(row.get_by_role('button',name='启动网关',exact=True)).to_be_disabled()
-                row.get_by_role('button',name='查看详情',exact=True).click()
+                page.reload();expect(detail).to_contain_text('需要重新签发证书')
+                expect(detail.get_by_role('button',name='启动网关',exact=True)).to_be_disabled()
                 expect(page.locator('#gateway-workflow')).to_contain_text('需要重新签发证书')
                 expect(page.locator('#gateway-workflow .primary')).to_have_text('重新申请 / 导入证书')
                 assert not errors,errors

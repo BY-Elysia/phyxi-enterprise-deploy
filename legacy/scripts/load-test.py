@@ -3,7 +3,7 @@ import argparse,json,time,ssl,urllib.request,urllib.error,concurrent.futures,mat
 from pathlib import Path
 p=argparse.ArgumentParser()
 p.add_argument('--base-url',required=True);p.add_argument('--ca',required=True);p.add_argument('--token-file',required=True)
-p.add_argument('--model',default='glm-5.3-flash');p.add_argument('--concurrency',type=int,required=True)
+p.add_argument('--model',required=True);p.add_argument('--concurrency',type=int,required=True)
 p.add_argument('--requests',type=int,default=32);p.add_argument('--max-tokens',type=int,default=256)
 p.add_argument('--output',required=True)
 p.add_argument('--reasoning-effort',choices=['low','high','max'],default='low');a=p.parse_args()

@@ -27,6 +27,8 @@ pub struct Config {
     #[serde(default)]
     pub verify_tools: bool,
     #[serde(default)]
+    pub verify_code: bool,
+    #[serde(default)]
     pub verify_images: bool,
 }
 impl Default for Config {
@@ -48,6 +50,7 @@ impl Default for Config {
             tool_parser: "".into(),
             reasoning_parser: "".into(),
             verify_tools: false,
+            verify_code: false,
             verify_images: false,
         }
     }
@@ -100,10 +103,7 @@ pub(crate) fn validate_parameters(
         }
         return Ok(());
     }
-    if !(512..=1_048_576).contains(&length)
-        || !(1..=256).contains(&sequences)
-        || !(0.1..=0.95).contains(&memory)
-    {
+    if length == 0 || sequences == 0 || !(memory > 0.0 && memory <= 1.0) {
         return Err("上下文、并发或显存比例超出范围".into());
     }
     for parser in parsers {
@@ -114,6 +114,16 @@ pub(crate) fn validate_parameters(
     Ok(())
 }
 impl Config {
+    pub fn model_endpoint(&self) -> (&'static str, u16) {
+        if std::env::var_os("PHYXI_MODEL_NETWORK").is_some()
+            && self.native_binary.is_empty()
+            && self.engine != Engine::LlamaCpu
+        {
+            ("phyxi-console-model", 8000)
+        } else {
+            ("127.0.0.1", self.port)
+        }
+    }
     pub fn validate(&self) -> Result<(), String> {
         validate_parameters(
             &self.engine,
@@ -150,11 +160,16 @@ impl Config {
         {
             return Err("原生 vLLM 配置无效".into());
         }
+        if self.gpu_uuids.is_empty() && !self.native_binary.is_empty() {
+            if self.tensor_parallel != 1 || self.vllm.pipeline_parallel() != 1 {
+                return Err("本机 vLLM 自动选设备时仅支持 TP=1、PP=1".into());
+            }
+            return Ok(());
+        }
         if self.gpu_uuids.is_empty()
-            || self.gpu_uuids.len() > 16
             || self.gpu_uuids.len() != self.gpu_uuids.iter().collect::<HashSet<_>>().len()
         {
-            return Err("请选择 1–16 张不重复的 GPU".into());
+            return Err("请选择至少一张 GPU，每个 UUID 只能选择一次".into());
         }
         for id in &self.gpu_uuids {
             let s = id.strip_prefix("GPU-").ok_or("GPU 必须使用 UUID")?;
@@ -196,12 +211,31 @@ mod tests {
     fn accepts_variable_gpu_and_model() {
         let mut c = fixture();
         c.model_name = "another/model".into();
+        c.max_num_seqs = 1024;
+        c.max_model_len = 2_000_000;
         c.validate().unwrap();
         c.gpu_uuids
             .push("GPU-00000000-0000-0000-0000-000000000002".into());
         c.tensor_parallel = 2;
         c.validate().unwrap();
     }
+    #[test]
+    fn automatic_device_selection_requires_single_device_native_vllm() {
+        let mut c = fixture();
+        c.gpu_uuids.clear();
+        assert!(c.validate().is_err());
+        c.image.clear();
+        c.native_binary = "/opt/vllm/bin/vllm".into();
+        c.validate().unwrap();
+        c.tensor_parallel = 2;
+        assert!(c.validate().is_err());
+        c.tensor_parallel = 1;
+        c.vllm
+            .parameters
+            .insert("pipeline-parallel-size".into(), 2.into());
+        assert!(c.validate().is_err());
+    }
+
     #[test]
     fn rejects_unsafe_or_inconsistent_config() {
         let base = fixture();

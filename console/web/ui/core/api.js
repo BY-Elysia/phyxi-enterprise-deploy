@@ -22,7 +22,7 @@ export function createApi({headers, onUnauthorized}) {
     } catch {
       throw new Error(body || '服务器未返回有效响应');
     }
-    if (!response.ok) throw new Error(data.error || JSON.stringify(data));
+    if (!response.ok) throw Object.assign(new Error(data.error || JSON.stringify(data)), {status:response.status});
     return data;
   }
 

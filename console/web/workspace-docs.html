@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><meta name="referrer" content="no-referrer" /><title>
+    模型 API · 开发者文档
+  </title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f6f8fb;
+      color: #162943;
+      font: 15px/1.6 system-ui;
+    }
+    header {
+      padding: 16px max(18px, calc((100vw - 880px) / 2));
+      background: #12233c;
+      color: white;
+      font-weight: bold;
+    }
+    main {
+      max-width: 920px;
+      padding: 24px 18px;
+      margin: auto;
+    }
+    section {
+      background: white;
+      border: 1px solid #dce2eb;
+      padding: 24px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-size: 22px;
+      margin: 0 0 10px;
+    }
+    input {
+      width: 100%;
+      font: 14px monospace;
+      padding: 12px;
+      border: 1px solid #bbc8d8;
+      border-radius: 4px;
+      margin: 8px 0;
+    }
+    button {
+      cursor: pointer;
+      font: inherit;
+      color: white;
+      border: 0;
+      border-radius: 4px;
+      padding: 8px 14px;
+      background: #183354;
+      margin: 4px 4px 4px 0;
+    }
+    p {
+      color: #51647d;
+    }
+    nav {
+      margin-top: 12px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+  </style>
+  <header>PhySpace　/　开发者文档</header>
+  <main>
+    <section id="entry">
+      <h1>访问项目文档</h1>
+      <form>
+        <label
+          >个人 API Key<input
+            type="password"
+            required
+            autocomplete="off" /></label
+        ><button>查看文档</button>
+      </form>
+    </section>
+    <section hidden id="claim">
+      <h1>创建我的 API Key</h1>
+      <p>密钥在此浏览器中生成。请保存到客户端的凭据配置。</p>
+      <label id="key-name">密钥名称（可选）<input placeholder="例如：办公电脑" /></label>
+      <button id="generate">生成个人密钥</button>
+      <div id="result" hidden>
+        <label>个人密钥（仅显示一次）<input readonly /></label
+        ><button id="copy">复制密钥</button
+        ><button id="done">已保存，查看调用示例</button>
+      </div>
+    </section>
+    <p role="status"></p>
+    <div id="guide"></div>
+    <nav hidden>
+      <button data-file="openapi.json">下载 OpenAPI</button
+      ><button data-file="opencode.json">下载 OpenCode 配置</button>
+    </nav>
+  </main>
+  <script type="module">
+    import { renderGuide } from "./api-guide.js";
+    const $ = (s) => document.querySelector(s),
+      status = $("[role=status]"),
+      form = $("form");
+    let invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+    if (invite) {
+      history.replaceState(null, "", location.pathname);
+      $("#entry").hidden = true;
+      $("#claim").hidden = false;
+    }
+    const hex = (b) =>
+      Array.from(new Uint8Array(b), (v) =>
+        v.toString(16).padStart(2, "0"),
+      ).join("");
+    $("#generate").onclick = async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        const label = $("#key-name input").value.trim();
+        if (new TextEncoder().encode(label).length > 160)
+          throw Error("密钥名称过长，请缩短后重试。");
+        const key = "pw_" + hex(crypto.getRandomValues(new Uint8Array(32)));
+        const digest = hex(
+          await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)),
+        );
+        const r = await fetch("keys", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + invite,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ digest, ...(label && { label }) }),
+        });
+        if (r.status === 400) throw Error("密钥名称或请求格式无效，请检查后重试。");
+        if (!r.ok)
+          throw Error("领取链接已使用、过期或已撤回，请向管理员获取新链接。");
+        invite = null;
+        $("#key-name").hidden = true;
+        b.hidden = true;
+        $("#result").hidden = false;
+        $("#result input").value = key;
+        status.textContent = "";
+      } catch (err) {
+        status.textContent = err.message;
+        b.disabled = false;
+      }
+    };
+    $("#copy").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($("#result input").value);
+        $("#copy").textContent = "已复制";
+      } catch {
+        $("#result input").select();
+      }
+    };
+    async function show(key) {
+      const headers = { Authorization: "Bearer " + key };
+      try {
+        const res = await fetch(location.pathname, {
+          headers,
+          cache: "no-store",
+        });
+        if (!res.ok) throw Error("无法访问项目文档 · HTTP " + res.status);
+        const d = await res.json();
+        $("#guide").replaceChildren(renderGuide(d));
+        $("#entry").hidden = $("#claim").hidden = true;
+        form.reset();
+        $("#result input").value = "";
+        status.textContent = "";
+        $("nav").hidden = false;
+        for (const b of document.querySelectorAll("[data-file]"))
+          b.onclick = async () => {
+            try {
+              let v = d.client.opencode_v2;
+              if (b.dataset.file === "openapi.json") {
+                const r = await fetch("openapi.json", { headers });
+                if (!r.ok) throw Error("下载失败");
+                v = await r.json();
+              }
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(
+                new Blob([JSON.stringify(v, null, 2)], {
+                  type: "application/json",
+                }),
+              );
+              a.download = b.dataset.file;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            } catch (err) {
+              status.textContent = err.message;
+            }
+          };
+      } catch (err) {
+        status.textContent = err.message;
+      }
+    }
+    $("#done").onclick = () => show($("#result input").value);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      show(form.querySelector("input").value);
+    };
+  </script>
+</html>

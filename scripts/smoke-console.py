@@ -54,6 +54,10 @@ def main():
    id=call('/api/actions/start','POST',expected=202)['id'];job=wait(id);assert job['status']=='succeeded',job
    assert job['config']['vllm']==cfg['vllm']
    assert call('/api/status')['state']=='running'
+   submitted=next(r for r in call('/api/audit') if r['job_id']==id)
+   assert submitted['status']==202 and submitted['action'].endswith('/actions/start')
+   assert call('/api/jobs/'+id)['status']=='succeeded'
+   call('/api/jobs/nonexistent',expected=404)
    events=call('/api/jobs/'+id+'/events');assert events and call('/api/jobs/'+id+'/events?after='+str(events[-1]['seq']))==[]
    assert 'stderr' in call('/api/logs')['text']
    cfg['max_model_len']=4096;call('/api/config','PUT',cfg);assert call('/api/jobs')[0]['config']['max_model_len']==8192

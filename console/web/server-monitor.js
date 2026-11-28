@@ -2,8 +2,9 @@
 
 export function mountServerMonitor({api, onAction, formatBytes, isActive, isConnected}) {
  const $ = id => document.getElementById(id);
- let monitorData={samples:[],metadata:{}},monitorLoading=false,monitorTab='metrics';
- let gpuMonitorData={samples:[],bucket_seconds:10},gpuMonitorRequest;
+ let monitorData={samples:[],metadata:{}},monitorTab='metrics';
+ let gpuMonitorData={samples:[],bucket_seconds:10};
+ let currentRequest,loadedRange,snapshot;
  const monitorDialog=$('monitor-chart-dialog');
  let enlargedChart;
  for(const tab of document.querySelectorAll('[data-monitor-tab]'))tab.onclick=onAction(async()=>{
@@ -18,42 +19,52 @@ export function mountServerMonitor({api, onAction, formatBytes, isActive, isConn
   if(monitorTab==='software')$('monitor-freshness').hidden=true;
   if(isConnected())await loadMonitor();
  });
- $('monitor-range').onchange=onAction(async()=>{
-  if(monitorTab==='gpus')await loadGpuMonitor();
-  else renderMonitor();
- });
- $('monitor-auto').onchange=()=>{if($('monitor-auto').checked)loadMonitor();};
- async function loadMonitor(){
-  if(monitorTab==='gpus')return loadGpuMonitor();
+ $('monitor-range').onchange=onAction(()=>loadMonitor());
+ $('monitor-auto').onchange=()=>{if($('monitor-auto').checked)loadMonitor(true);};
+ async function loadMonitor(incremental=false){
+  if(incremental&&currentRequest)return;
+  currentRequest?.abort();
   if(monitorTab==='software')return;
-  if(monitorLoading)return;monitorLoading=true;
-  try{monitorData=await api('/monitor');$('monitor-error').hidden=true;renderMonitor();}
-  catch(error){$('monitor-error').hidden=false;$('monitor-error').textContent='监控数据读取失败，图表保留上次采样。'+error.message;if(monitorTab==='metrics')monitorFreshness(null,false,true);renderEnlargedChart();}
-  finally{monitorLoading=false;}
- }
- async function loadGpuMonitor(){
-  gpuMonitorRequest?.abort();
-  const request=new AbortController();gpuMonitorRequest=request;
-  const range=$('monitor-range').value;
+  const request=new AbortController(),options={signal:request.signal};
+  currentRequest=request;
+  const gpu=monitorTab==='gpus',range=Number($('monitor-range').value);
+  const key=monitorTab+'-'+range, errorBox=$(gpu?'gpu-monitor-error':'monitor-error');
+  const draw=gpu?renderGpuMonitor:renderMonitor;
   try{
-   const data=await api('/monitor/gpus?seconds='+range,{signal:request.signal});
+   if(!snapshot){
+    const latest=await api('/monitor/latest',options);
+    if(request.signal.aborted)return;
+    snapshot=latest;
+    monitorData={samples:latest.host?[latest.host]:[],metadata:latest.metadata};
+    gpuMonitorData={samples:latest.gpu?[latest.gpu]:[],bucket_seconds:10};
+    draw();
+   }
+   const previous=gpu?gpuMonitorData:monitorData;
+   const after=incremental&&loadedRange===key&&previous.samples.at(-1)?.unix;
+   const path=gpu?'/monitor/gpus':'/monitor';
+   const data=await api(path+'?seconds='+range+(after?'&after='+after:''),options);
    if(request.signal.aborted)return;
-   gpuMonitorData=data;$('gpu-monitor-error').hidden=true;
-   if(monitorTab==='gpus')renderGpuMonitor();
+   if(after){
+    const buckets=new Map(),cutoff=Date.now()/1000-range;
+    for(const sample of [...previous.samples,...data.samples]){
+     if(sample.unix>=cutoff)buckets.set(Math.floor(sample.unix/data.bucket_seconds),sample);
+    }
+    data.samples=[...buckets.values()];
+   }
+   if(gpu)gpuMonitorData=data;else monitorData=data;
+   loadedRange=key;errorBox.hidden=true;draw();
   }catch(error){
    if(request.signal.aborted)return;
-   $('gpu-monitor-error').textContent='GPU 采样读取失败，图表保留上次采样。'+error.message;
-   $('gpu-monitor-error').hidden=false;
-   if(monitorTab==='gpus')monitorFreshness(null,false,true);
-   renderEnlargedChart();
-  }
+   errorBox.hidden=false;errorBox.textContent='监控读取失败：'+error.message;
+   monitorFreshness(null,false,true);renderEnlargedChart();
+  }finally{if(currentRequest===request)currentRequest=null;}
  }
  function monitorSvg(tag,attributes={}){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v]of Object.entries(attributes))el.setAttribute(k,v);return el;}
  function monitorNumber(value,unit){return Number.isFinite(value)?(unit==='%'?value.toFixed(1):(value/1024**2).toFixed(2)):'—';}
  function monitorFreshness(latest,stale,failed){
   const timestamp=latest&&new Date(latest.unix*1000).toLocaleTimeString('zh-CN',{hour12:false});
   $('monitor-freshness').textContent=failed?'连接失败':timestamp?(stale?'采样已过期 · ':'更新于 ')+timestamp:'等待首次采样';
-  $('monitor-freshness').hidden=!failed&&Boolean(latest)&&!stale;
+  $('monitor-freshness').hidden=monitorTab==='software';
   $('inspect').title=timestamp?'上次采样 '+timestamp:'刷新监控与依赖';
  }
  function chartPreview(chart){
@@ -107,10 +118,16 @@ export function mountServerMonitor({api, onAction, formatBytes, isActive, isConn
  new ResizeObserver(renderEnlargedChart).observe($('monitor-chart-plot'));
  window.addEventListener('hashchange',()=>{if(!isActive()&&monitorDialog.open)monitorDialog.close();});
 
+ function gpuSummary(sample){
+  if(!sample?.gpus?.length||Date.now()/1000-sample.unix>45)return null;
+  const devices=sample.gpus;
+  const used=devices.reduce((sum,g)=>sum+g.used_mib,0), total=devices.reduce((sum,g)=>sum+g.total_mib,0);
+  return devices.length+' 张 GPU · 显存 '+(used/1024).toFixed(1)+' / '+(total/1024).toFixed(1)+' GiB';
+ }
  function renderMonitor(){
   const samples=monitorData.samples||[],meta=monitorData.metadata||{},m=meta.metrics||{},latest=samples.at(-1),now=Date.now()/1000,stale=latest&&now-latest.unix>45;
   $('monitor-host-name').textContent=meta.scope==='host'?'服务器宿主机':meta.scope==='container'?'容器采样环境':'本地主机';
-  $('monitor-host-spec').textContent=[meta.platform||'系统待检测',m.logical_cpus?m.logical_cpus+' 个逻辑核心':null,m.memory?formatBytes(m.memory.total_bytes)+' 内存':null].filter(Boolean).join(' · ');
+  $('monitor-host-spec').textContent=[meta.platform||'系统待检测',m.logical_cpus?m.logical_cpus+' 个逻辑核心':null,m.memory?formatBytes(m.memory.total_bytes)+' 内存':null,gpuSummary(monitorData.gpu??snapshot?.gpu)].filter(Boolean).join(' · ');
   if(monitorTab==='metrics')monitorFreshness(latest,stale,!$('monitor-error').hidden);
   const range=Number($('monitor-range').value),start=now-range,visible=samples.filter(s=>s.unix>=start&&s.unix<=now);
   const configs=[['CPU 使用率','%', [['cpu_percent','CPU']],meta.platform==='macos'?'最近 1 秒采样窗口':'相邻采样间隔内平均'],['内存使用率','%',[['memory_percent','已使用']],m.memory?(m.memory.estimated?'估算 · ':'')+formatBytes(m.memory.used_bytes)+' / '+formatBytes(m.memory.total_bytes):'内存数据暂不可用'],['磁盘 I/O','MiB/s',[['disk_read_bps','读取'],['disk_write_bps','写入']],'全部可见物理磁盘合计'],['网络吞吐','MiB/s',[['network_receive_bps','接收'],['network_send_bps','发送']],'全部非回环接口合计']];
@@ -118,7 +135,7 @@ export function mountServerMonitor({api, onAction, formatBytes, isActive, isConn
   for(const [title,unit,series,note]of configs){
    const card=document.createElement('article');card.className='monitor-chart-card';card.dataset.metric=series[0][0];const h=document.createElement('h3');h.textContent=title+(series[0][0]==='memory_percent'&&m.memory?.estimated?'（估算）':'');h.title=note;h.setAttribute('aria-label',h.textContent+'，'+note);
    const reading=document.createElement('div');reading.className='monitor-reading';const number=document.createElement('strong');number.textContent=monitorNumber(stale?null:latest?.[series[0][0]],unit);const suffix=document.createElement('span');suffix.textContent=unit;reading.title=series[0][1]+' · '+note;reading.append(number,suffix);card.append(h,reading);
-   const preview=chartPreview({key:series[0][0],title:h.textContent,detail:note,points:visible,latest,stale,series,unit,start,range,maxGap:45});
+   const preview=chartPreview({key:series[0][0],title:h.textContent,detail:note,points:visible,latest,stale,series,unit,start,range,maxGap:Math.max(45,(monitorData.bucket_seconds||15)*2)});
    root.append(card);card.append(preview.trigger);const legend=document.createElement('div');legend.className='monitor-legend';series.forEach(([key,label],index)=>{const item=document.createElement('span');item.className=index?'secondary':'';item.textContent=label;item.title=monitorNumber(stale?null:latest?.[key],unit)+' '+unit;legend.append(item);});if(series.length>1)card.append(legend);
    renderChartPreview(preview);
   }
@@ -196,7 +213,7 @@ export function mountServerMonitor({api, onAction, formatBytes, isActive, isConn
 
  const timerInterval = 15000;
  setInterval(()=>{
-  if(isConnected()&&!document.hidden&&isActive()&&$('monitor-auto').checked)loadMonitor();
+  if(isConnected()&&!document.hidden&&isActive()&&$('monitor-auto').checked)loadMonitor(true);
  },timerInterval);
  return {load:loadMonitor};
 }

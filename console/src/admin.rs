@@ -101,17 +101,21 @@ impl Admin {
         !write || h.get("x-csrf-token").and_then(|v| v.to_str().ok()) == Some(s.csrf.as_str())
     }
 }
-pub fn set_password(data: &Path, password: &str) -> Result<(), String> {
-    let minimum = if insecure_local() { 8 } else { 12 };
-    if !(minimum..=256).contains(&password.len()) {
-        return Err(format!("管理员密码需要 {minimum}–256 字节"));
-    }
+pub(crate) fn hash_password(password: &str) -> Result<String, String> {
     let salt =
         SaltString::encode_b64(uuid::Uuid::new_v4().as_bytes()).map_err(|e| e.to_string())?;
     let hash = Argon2::default()
         .hash_password(password.as_bytes(), &salt)
         .map_err(|e| e.to_string())?
         .to_string();
+    Ok(hash)
+}
+pub fn set_password(data: &Path, password: &str) -> Result<(), String> {
+    let minimum = if insecure_local() { 8 } else { 12 };
+    if !(minimum..=256).contains(&password.len()) {
+        return Err(format!("管理员密码需要 {minimum}–256 字节"));
+    }
+    let hash = hash_password(password)?;
     let path = data.join("admin.hash.new");
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -212,7 +216,7 @@ pub async fn login(
     if !valid {
         let _ = app
             .store
-            .audit_source("admin", "login", 401, source(&headers));
+            .audit_source("admin", "login", 401, source(&headers), None);
         return error(StatusCode::UNAUTHORIZED, "账号或密码错误");
     }
     let id = random();
@@ -234,7 +238,7 @@ pub async fn login(
     );
     let _ = app
         .store
-        .audit_source("admin", "login", 200, source(&headers));
+        .audit_source("admin", "login", 200, source(&headers), None);
     let mut response = Json(json!({"authenticated":true,"csrf":csrf})).into_response();
     let secure = if insecure_local() { "" } else { "; Secure" };
     response.headers_mut().insert(
@@ -260,7 +264,7 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Response {
     }
     let _ = app
         .store
-        .audit_source("admin", "logout", 200, source(&headers));
+        .audit_source("admin", "logout", 200, source(&headers), None);
     let mut response = Json(json!({"logged_out":true})).into_response();
     let secure = if insecure_local() { "" } else { "; Secure" };
     response.headers_mut().insert(

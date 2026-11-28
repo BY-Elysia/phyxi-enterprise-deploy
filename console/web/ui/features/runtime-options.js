@@ -9,7 +9,7 @@ function vllmControl(spec,value){
   input.value=value===undefined?'':JSON.stringify(value);
  }else{
   input=document.createElement(spec.type==='json'?'textarea':'input');
-  if(spec.type==='integer'||spec.type==='number'){input.type='number';input.min=spec.min;input.max=spec.max;input.step=spec.type==='integer'?'1':'any';}
+  if(spec.type==='integer'||spec.type==='number'){input.type='number';input.min=spec.min;if(spec.max!==undefined)input.max=spec.max;input.step=spec.type==='integer'?'1':'any';}
   if(spec.type==='json'){input.rows=3;input.spellcheck=false;}
   input.placeholder='留空使用引擎默认';input.value=value===undefined?'':typeof value==='object'?JSON.stringify(value,null,2):String(value);
  }
@@ -21,7 +21,7 @@ function vllmControl(spec,value){
 function vllmValue(input){
  const s=input.value.trim();if(!s)return undefined;
  const type=input.dataset.vllmType;
- try{if(['boolean','choice','json'].includes(type))return JSON.parse(s);if(['number','integer'].includes(type)){const n=Number(s);if(!Number.isFinite(n))throw Error();return n;}return s;}
+ try{if(['boolean','choice','json'].includes(type))return JSON.parse(s);if(['number','integer'].includes(type)){const n=Number(s);if(!Number.isFinite(n)||(type==='integer'&&!Number.isSafeInteger(n)))throw Error();return n;}return s;}
  catch{throw Error('--'+input.dataset.vllmKey+' 格式无效，请检查'+(type==='json'?' JSON':'输入值'));}
 }
 export function readVllm(form){

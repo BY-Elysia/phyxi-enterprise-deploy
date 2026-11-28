@@ -1,6 +1,6 @@
 //! Read-only, bounded server monitoring. Missing/reset counters produce gaps, never fake zeroes.
 use crate::{command::execute, host_metrics, store::Store};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -205,9 +205,6 @@ pub fn start(store: Arc<Store>, data: PathBuf) {
             let _ = store.monitor_sample(&sample, &metadata);
         }
     });
-}
-pub fn history(store: &Store) -> Result<Value, String> {
-    store.monitor_history()
 }
 #[cfg(test)]
 mod tests {

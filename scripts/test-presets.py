@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """No network or GPU: preset metadata, explicit preparation, immutable local image and SGLang/LMDeploy contracts."""
+from concurrent.futures import ThreadPoolExecutor
 import shutil,importlib.util,json,os,pathlib,socket,subprocess,tempfile,time,urllib.request,urllib.error
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def fixture(name):
@@ -13,27 +14,54 @@ def main():
    path=bins/name;path.write_text(body);path.chmod(0o755)
   native=bins/'vllm'
   native.write_text("""#!/usr/bin/env python3
-import getpass,http.server,json,os,pathlib,sys
+import getpass,http.server,json,os,pathlib,sys,subprocess,time
 args=sys.argv[1:]
 port=int(args[args.index('--port')+1])
 name=args[args.index('--served-model-name')+1]
+if name=="auto":
+ assert os.environ["CUDA_VISIBLE_DEVICES"]=="inherited-visibility"
+ assert "CUDA_DEVICE_ORDER" not in os.environ
 if name=="fixture":
  assert os.environ["CUDA_VISIBLE_DEVICES"]=="0" and os.environ["CUDA_DEVICE_ORDER"]=="PCI_BUS_ID"
  assert getpass.getuser()=="phyxi-vllm"
  home=pathlib.Path.home()
  assert home==(pathlib.Path(os.environ["PHYXI_STATE_DIR"])/"vllm-home").resolve()
  (home/"cache-test").touch()
+ if (home/"fail-test").exists():
+  print("fixture: weight shard missing",file=sys.stderr)
+  sys.exit(7)
+ worker=subprocess.Popen(["sleep","60"])
+ (home/"worker-pid").write_text(str(worker.pid))
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
+  if name=='auto' and self.path=='/metrics':
+   state=pathlib.Path(os.environ["PHYXI_STATE_DIR"])
+   if (state/'delay-metrics').exists():
+    (state/'reading-metrics').touch()
+    time.sleep(5)
+   self.send_response(200);self.end_headers()
+   self.wfile.write(b'vllm:num_requests_running 0')
+   return
   assert self.path=='/v1/models'
-  self.send_response(200);self.end_headers();self.wfile.write(json.dumps({'data':[{'id':name}]}).encode())
-http.server.HTTPServer(('127.0.0.1',port), Handler).serve_forever()
+  served='other-model' if name=='fixture' and (home/'mismatch-test').exists() else name
+  self.send_response(200);self.end_headers();self.wfile.write(json.dumps({'data':[{'id':served}]}).encode())
+server=http.server.HTTPServer(('127.0.0.1',port),Handler)
+if name=="fixture":
+ server.timeout=.1
+ try:
+  while not (home/"finish-test").exists():server.handle_request()
+ finally:
+  worker.terminate()
+  worker.wait()
+else:server.serve_forever()
 """);native.chmod(0o755)
   with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
   (d/'test-docker.sock').touch()
   env=os.environ.copy();env.update(PHYXI_TEST_PULL_DELAY="4",PHYXI_REAL_CURL=shutil.which('curl'),PHYXI_STATE_DIR=str(d/'state'),PHYXI_PORT=str(port),PHYXI_DOCKER_HOST='unix://'+str(d/'test-docker.sock'),PHYXI_DOCKER_CALLS=str(d/'calls'),PHYXI_BAD_DOWNLOAD=str(d/'bad-download'),PHYXI_FAKE_STATE=str(d/'container'),PATH=str(bins)+os.pathsep+env['PATH'])
   for key in ("PHYXI_HF_ENDPOINT","USER","LOGNAME","USERNAME","LNAME"):
    env.pop(key,None)
+  env["CUDA_VISIBLE_DEVICES"]="inherited-visibility"
+  env.pop("CUDA_DEVICE_ORDER",None)
   env["HOME"]=str(d/"missing-home")
   proc=subprocess.Popen([str(ROOT/'target/debug/phyxi-console')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);token=''
   def call(path,method='GET',data=None,status=200):
@@ -42,11 +70,11 @@ http.server.HTTPServer(('127.0.0.1',port), Handler).serve_forever()
    except urllib.error.HTTPError as e:r=e
    body=json.load(r);assert r.status==status,(path,r.status,body);return body
   def put(kind,id,data,rev=0,status=200):return call(f'/catalog/{kind}/{id}','PUT',{'name':id,'revision':rev,'data':data},status)
-  def task(action,kind,id):
+  def task(action,kind,id,expected='succeeded'):
    id=call(f'/actions/{action}?kind={kind}&id={id}','POST',status=202)['id']
    for _ in range(100):
     job=next(j for j in call('/jobs') if j['id']==id)
-    if job['status']!='running':assert job['status']=='succeeded',job;return job
+    if job['status']!='running':assert job['status']==expected,job;return job
     time.sleep(.05)
    raise AssertionError('timeout')
   def commands():return [json.loads(line)[2:] for line in (d/'calls').read_text().splitlines()]
@@ -54,8 +82,8 @@ http.server.HTTPServer(('127.0.0.1',port), Handler).serve_forever()
    for _ in range(100):
     try:token=(d/'state/token').read_text();presets=call('/presets');break
     except OSError:time.sleep(.05)
-   sources=call('/image-sources');assert sources['config']['mode']=='default'
-   assert sources['effective_gateway_image'].startswith('m.daocloud.io/docker.io/library/nginx@sha256:')
+   sources=call('/image-sources');assert sources['config']['mode']=='direct'
+   assert sources['effective_gateway_image']==sources['default_gateway_image']
    enterprise={'mode':'enterprise','mirror_prefix':'registry.company.example/dockerhub','gateway_image':'nginx:1.28-bookworm'}
    assert call('/image-sources','PUT',enterprise)['effective_gateway_image']=='registry.company.example/dockerhub/library/nginx:1.28-bookworm'
    assert json.loads((d/'state/image-sources.json').read_text())==enterprise
@@ -72,7 +100,7 @@ http.server.HTTPServer(('127.0.0.1',port), Handler).serve_forever()
 
    remote={'model_name':'Qwen3-0.6B','model_path':'/unused','source':{'repo':'https://huggingface.co/Qwen/Qwen3-0.6B','revision':'main','file':''}}
    saved=put('models','remote',remote)['record'];assert saved['data']['source']['revision']=='1'*40
-   assert saved['data']['source']['endpoint']=='https://hf-mirror.com'
+   assert saved['data']['source']['endpoint']=='https://huggingface.co'
    assert not (d/'state/models').exists(),'saving a preset must not download weights'
    assert call('/models/remote/status')['ready'] is False
    remote['source']['repo']='https://127.0.0.1/private';put('models','bad',remote,status=400)
@@ -86,7 +114,7 @@ http.server.HTTPServer(('127.0.0.1',port), Handler).serve_forever()
    pulled=task('pull_image','images','v');assert pulled['progress']['layers']=={'abcdef123456':'已就绪'},pulled['progress'];assert 'pending' not in pulled['progress'];assert pulled['progress']['percent'] is None,pulled['progress'];assert pulled['progress']['bytes_ready']==pulled['progress']['bytes_total']==1000000,pulled['progress'];assert 'escape_state' not in pulled['progress'];assert 'expected_bytes' not in pulled['progress']
    assert call('/images/v/status')['available']
    assert commands()[-1]  # inspect executed after pull
-   assert any(cmd==['pull','m.daocloud.io/docker.io/'+vllm['reference'].removeprefix('docker.io/')] for cmd in commands())
+   assert any(cmd==['pull',vllm['reference']] for cmd in commands())
    started=task('start','deployments','d');assert started['config']['image']=='sha256:'+'b'*64
    task('stop','deployments','d')
    runtime['engine']='sglang';put('runtimes','r',runtime,1)
@@ -152,9 +180,73 @@ http.server.HTTPServer(('127.0.0.1',port), Handler).serve_forever()
     (d/'test-docker.sock').unlink()
     (bins/'docker').write_text('#!/bin/sh\nexit 99\n');(bins/'curl').write_text('#!/bin/sh\nexit 99\n')
     assert call('/status')['state']=='absent'
+    (d/'container.busy').touch()
+    refused=task('start','deployments','native','failed')
+    assert 'GPU' in refused['step'] and not (d/'state/native-instance.json').exists()
+    (d/'container.busy').unlink()
+    failed_marker=d/'state/vllm-home/fail-test'
+    failed_marker.parent.mkdir(exist_ok=True)
+    failed_marker.touch()
+    failed=task('start','deployments','native','failed')
+    assert '7' in failed['step'] and '最后探测' in failed['step']
+    assert any('weight shard missing' in event['message'] for event in call('/jobs/'+failed['id']+'/events'))
+    failed_marker.unlink()
     task('start','deployments','native')
     assert call(f'/native-inference/{native_port}/models')['models']==['fixture']
-    task('stop','deployments','native')
+    assert call('/deployments/native/comparison')['health']['available']
+    mismatch=d/'state/vllm-home/mismatch-test'
+    mismatch.touch()
+    health=call('/deployments/native/comparison')['health']
+    assert not health['available'] and 'other-model' in health['detail']
+    mismatch.unlink()
+    marker=d/'state/native-instance.json'
+    owner=json.loads(marker.read_text())
+    with subprocess.Popen(['sleep','60'],start_new_session=True) as foreign:
+     try:
+      worker=int((d/'state/vllm-home/worker-pid').read_text())
+      (d/'container.gpu-pids').write_text(f"{worker} {foreign.pid}")
+      stopped=task('stop','deployments','native')
+      assert '已识别的实例 GPU 进程均已释放显存' in stopped['step'],stopped
+      assert foreign.poll() is None and not marker.exists()
+      # A restarted controller cannot establish ownership from a numeric PGID.
+      marker.write_text(json.dumps({**owner,'group':foreign.pid}))
+      assert call('/status')['state']=='unconfirmed'
+      assert '无法停止' in task('stop','deployments','native','failed')['step']
+      assert foreign.poll() is None
+     finally:foreign.terminate()
+    assert call('/status')['state']=='absent'
+    task('start','deployments','native')
+    finish=d/'state/vllm-home/finish-test'
+    try:
+     proc.kill()
+     proc.wait(timeout=5)
+     status=None
+     proc=subprocess.Popen([str(ROOT/'target/debug/phyxi-console')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+     for _ in range(100):
+      try:status=call('/status');break
+      except OSError:time.sleep(.05)
+     assert status['state']=='unconfirmed' and status['composition']['id']=='native',status
+     assert call(f'/native-inference/{native_port}/models')['models']==['fixture']
+    finally:finish.touch()
+    for _ in range(60):
+     if call('/status')['state']=='absent':break
+     time.sleep(.1)
+    assert call('/status')['state']=='absent' and not marker.exists()
+    calls=d/'unexpected-smi'
+    (bins/'nvidia-smi').write_text('#!/bin/sh\ntouch "'+str(calls)+'"\nexit 99\n')
+    put('deployments','auto',{**native_dep,'model_name':'auto','gpu_uuids':[]})
+    task('start','deployments','auto')
+    assert call(f'/native-inference/{native_port}/models')['models']==['auto']
+    (d/'state/delay-metrics').touch()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+     history=pool.submit(call,'/deployments/auto/performance')
+     for _ in range(100):
+      if (d/'state/reading-metrics').exists():break
+      time.sleep(.02)
+     assert (d/'state/reading-metrics').exists()
+     assert '实例进程组已退出' in task('stop','deployments','auto')['step']
+     assert history.result()['error']
+    assert not calls.exists() and not marker.exists()
     assert not any(cmd[0]=='run' and 'native' in cmd for cmd in commands())
    print('PASS: native executable discovery, external service ownership and lifecycle fixtures')
    print('PASS: three parallel downloads, duplicate/capacity/lifecycle exclusion, targeted cancellation, unaffected peers and retry')

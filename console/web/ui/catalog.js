@@ -29,8 +29,6 @@ function ResourceCard({ id, record, kind, label, icon, facts, state, onOpen, onE
         return h('div', { key: label }, h('dt', null, label), h('dd', { title: text }, text));
       }),
     ),
-    // Gateway readiness owns the children of this integration point.
-    gateway && h('div', { className: 'gateway-list-controls' }),
   );
 }
 
@@ -41,8 +39,8 @@ export function Catalog({ kind, label, icon, entries, filterActive, onOpen, onEd
 
   if (!entries.length) {
     return h(EmptyState, {
-      title: filterActive ? '没有匹配的配置' : '尚未创建' + label,
-      description: filterActive ? '尝试其他名称或清空搜索条件。' : '新建' + label + '，开始配置。',
+      title: filterActive ? '没有匹配的配置' : (kind === 'workspaces' ? '尚未创建 ' : '尚未创建') + label,
+      description: filterActive ? '尝试其他名称或清空搜索条件。' : kind === 'workspaces' ? '创建项目后即可创建团队。' : '新建' + label + '，开始配置。',
     });
   }
   return entries.map(({ id, record, facts, state }) => h(ResourceCard, {

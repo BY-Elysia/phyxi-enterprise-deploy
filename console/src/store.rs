@@ -3,7 +3,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::{path::Path, sync::Mutex};
 
-pub struct Store(Mutex<Connection>);
+pub struct Store(pub(crate) Mutex<Connection>);
 #[derive(Debug, Serialize)]
 pub struct Job {
     pub id: String,
@@ -20,26 +20,35 @@ pub struct Event {
 }
 impl Store {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let c = Connection::open(path).map_err(|e| e.to_string())?;
+        let mut c = Connection::open(path).map_err(|e| e.to_string())?;
         c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
         CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, status INTEGER NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS monitor_samples (unix INTEGER PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS engine_samples(deployment TEXT NOT NULL,at_ms INTEGER NOT NULL,owner TEXT NOT NULL,raw TEXT NOT NULL,sample TEXT NOT NULL,PRIMARY KEY(deployment,at_ms));
+        CREATE INDEX IF NOT EXISTS engine_samples_time ON engine_samples(at_ms);
         CREATE TABLE IF NOT EXISTS gpu_monitor_samples (unix INTEGER PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS config (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, action TEXT NOT NULL, status TEXT NOT NULL, step TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP, config TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, message TEXT NOT NULL);
         UPDATE jobs SET status='interrupted', step='控制台重启；请检查运行状态，停止后再部署' WHERE status='running';").map_err(|e|e.to_string())?;
-        let has_source: bool = c
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('audit') WHERE name='source')",
-                [],
-                |r| r.get(0),
-            )
+        c.execute_batch(crate::workspace_store::SCHEMA)
             .map_err(|e| e.to_string())?;
-        if !has_source {
-            c.execute("ALTER TABLE audit ADD COLUMN source TEXT", [])
+        crate::workspace_store::migrate_teams(&mut c).map_err(|e| e.to_string())?;
+        for (column, migration) in [
+            ("source", "ALTER TABLE audit ADD COLUMN source TEXT"),
+            ("job_id", "ALTER TABLE audit ADD COLUMN job_id TEXT"),
+        ] {
+            let exists: bool = c
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('audit') WHERE name=?1)",
+                    [column],
+                    |r| r.get(0),
+                )
                 .map_err(|e| e.to_string())?;
+            if !exists {
+                c.execute(migration, []).map_err(|e| e.to_string())?;
+            }
         }
         Ok(Self(Mutex::new(c)))
     }
@@ -64,28 +73,30 @@ impl Store {
         .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     }
-    pub fn monitor_history(&self) -> Result<serde_json::Value, String> {
-        let c = self.0.lock().map_err(|e| e.to_string())?;
-        let mut statement=c.prepare("SELECT value FROM monitor_samples WHERE unix >= CAST(strftime('%s','now') AS INTEGER)-86400 ORDER BY unix").map_err(|e|e.to_string())?;
-        let rows = statement
-            .query_map([], |r| r.get::<_, String>(0))
+    pub fn monitor_latest(&self) -> Result<serde_json::Value, String> {
+        let db = self.0.lock().map_err(|e| e.to_string())?;
+        let mut snapshot = Self::monitor_metadata(&db)?;
+        snapshot["host"] = Self::json_row(
+            &db,
+            "SELECT value FROM monitor_samples ORDER BY unix DESC LIMIT 1",
+        )?;
+        Ok(snapshot)
+    }
+    fn json_row(db: &Connection, sql: &str) -> Result<serde_json::Value, String> {
+        use rusqlite::OptionalExtension;
+        let row = db
+            .query_row(sql, [], |r| r.get::<_, String>(0))
+            .optional()
             .map_err(|e| e.to_string())?;
-        let samples = rows
-            .map(|r| {
-                r.map_err(|e| e.to_string()).and_then(|s| {
-                    serde_json::from_str::<serde_json::Value>(&s).map_err(|e| e.to_string())
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let raw = c
-            .query_row(
-                "SELECT value FROM settings WHERE key='monitor_metadata'",
-                [],
-                |r| r.get::<_, String>(0),
-            )
-            .unwrap_or_else(|_| "{}".into());
-        let metadata: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-        Ok(serde_json::json!({"samples":samples,"metadata":metadata}))
+        row.map(|raw| serde_json::from_str(&raw).map_err(|e| e.to_string()))
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+    fn monitor_metadata(db: &Connection) -> Result<serde_json::Value, String> {
+        Ok(serde_json::json!({
+            "metadata":Self::json_row(db,"SELECT COALESCE((SELECT value FROM settings WHERE key='monitor_metadata'),'{}')")?,
+            "gpu":Self::json_row(db,"SELECT json_object('unix',unix,'gpus',json(value)) FROM gpu_monitor_samples ORDER BY unix DESC LIMIT 1")?
+        }))
     }
     pub fn record_telemetry(&self, samples: &[serde_json::Value], unix: i64) -> Result<(), String> {
         let latest = samples.last().ok_or("missing telemetry sample")?;
@@ -108,32 +119,49 @@ impl Store {
         .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     }
-    pub fn gpu_history(&self, seconds: i64, bucket: i64) -> Result<serde_json::Value, String> {
+    pub fn monitor_history(
+        &self,
+        gpu: bool,
+        seconds: i64,
+        bucket: i64,
+        after: i64,
+    ) -> Result<serde_json::Value, String> {
         let connection = self.0.lock().map_err(|e| e.to_string())?;
-        let mut statement = connection
-            .prepare(
-                "SELECT unix,value FROM gpu_monitor_samples WHERE unix IN (
-                    SELECT MAX(unix) FROM gpu_monitor_samples
-                    WHERE unix BETWEEN CAST(strftime('%s','now') AS INTEGER)-?1
-                                   AND CAST(strftime('%s','now') AS INTEGER)
-                    GROUP BY unix / ?2
-                ) ORDER BY unix",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = statement
-            .query_map(params![seconds, bucket], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        let table = if gpu {
+            "gpu_monitor_samples"
+        } else {
+            "monitor_samples"
+        };
+        let sql = format!(
+            "SELECT unix,value FROM {table} WHERE unix IN (
+            SELECT MAX(unix) FROM {table}
+            WHERE unix BETWEEN unixepoch()-?1 AND unixepoch() AND unix > ?3
+            GROUP BY unix / ?2) ORDER BY unix"
+        );
+        let mut query = connection.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = query
+            .query_map(params![seconds, bucket, after], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
             })
             .map_err(|e| e.to_string())?;
-        let samples = rows
-            .map(|row| {
-                let (unix, raw) = row.map_err(|e| e.to_string())?;
-                let gpus: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-                Ok(serde_json::json!({"unix":unix,"gpus":gpus}))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        Ok(serde_json::json!({"samples":samples,"bucket_seconds":bucket}))
+        let mut samples = Vec::new();
+        for row in rows {
+            let (unix, raw) = row.map_err(|e| e.to_string())?;
+            let value: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+            samples.push(if gpu {
+                serde_json::json!({"unix":unix,"gpus":value})
+            } else {
+                value
+            });
+        }
+        let mut result = if gpu {
+            serde_json::json!({})
+        } else {
+            Self::monitor_metadata(&connection)?
+        };
+        result["samples"] = samples.into();
+        result["bucket_seconds"] = bucket.into();
+        Ok(result)
     }
     pub fn audit_source(
         &self,
@@ -141,18 +169,20 @@ impl Store {
         action: &str,
         status: u16,
         source: Option<&str>,
+        job_id: Option<&str>,
     ) -> Result<(), String> {
         let source = source
             .and_then(|s| s.parse::<std::net::IpAddr>().ok())
             .map(|ip| ip.to_string());
         let c = self.0.lock().map_err(|e| e.to_string())?;
         c.execute(
-            "INSERT INTO audit(actor,action,status,source) VALUES(?1,?2,?3,?4)",
+            "INSERT INTO audit(actor,action,status,source,job_id) VALUES(?1,?2,?3,?4,?5)",
             params![
                 actor,
                 action.chars().take(256).collect::<String>(),
                 status,
-                source
+                source,
+                job_id
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -163,10 +193,10 @@ impl Store {
         let c = self.0.lock().map_err(|e| e.to_string())?;
         let mut q = c
             .prepare(
-                "SELECT actor,action,status,created,source FROM audit ORDER BY seq DESC LIMIT 200",
+                "SELECT actor,action,status,created,source,job_id FROM audit ORDER BY seq DESC LIMIT 200",
             )
             .map_err(|e| e.to_string())?;
-        let rows=q.query_map([],|r|Ok(serde_json::json!({"actor":r.get::<_,String>(0)?,"action":r.get::<_,String>(1)?,"status":r.get::<_,u16>(2)?,"created":r.get::<_,String>(3)?,"source":r.get::<_,Option<String>>(4)?}))).map_err(|e|e.to_string())?;
+        let rows=q.query_map([],|r|Ok(serde_json::json!({"actor":r.get::<_,String>(0)?,"action":r.get::<_,String>(1)?,"status":r.get::<_,u16>(2)?,"created":r.get::<_,String>(3)?,"source":r.get::<_,Option<String>>(4)?,"job_id":r.get::<_,Option<String>>(5)?}))).map_err(|e|e.to_string())?;
         Ok(serde_json::Value::Array(
             rows.collect::<std::result::Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?,
@@ -275,11 +305,23 @@ impl Store {
         c.execute("DELETE FROM events WHERE job_id=?1 AND seq NOT IN (SELECT seq FROM events WHERE job_id=?1 ORDER BY seq DESC LIMIT 2000)",[id]).map_err(|e|e.to_string())?;
         Ok(())
     }
+    pub fn job_state(&self, id: &str) -> Result<(String, String), String> {
+        self.0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .query_row("SELECT status,step FROM jobs WHERE id=?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map_err(|e| e.to_string())
+    }
     pub fn jobs(&self) -> Result<Vec<Job>, String> {
+        self.jobs_matching(None)
+    }
+    pub fn jobs_matching(&self, id: Option<&str>) -> Result<Vec<Job>, String> {
         let c = self.0.lock().map_err(|e| e.to_string())?;
-        let mut s=c.prepare("SELECT id,action,status,step,created,config FROM jobs ORDER BY rowid DESC LIMIT 30").map_err(|e|e.to_string())?;
+        let mut s=c.prepare("SELECT id,action,status,step,created,config FROM jobs WHERE (?1 IS NULL OR id=?1) ORDER BY rowid DESC LIMIT 30").map_err(|e|e.to_string())?;
         let rows = s
-            .query_map([], |r| {
+            .query_map([id], |r| {
                 Ok((
                     r.get(0)?,
                     r.get(1)?,
@@ -360,7 +402,7 @@ mod tests {
         }
         {
             let store = Store::open(&path).unwrap();
-            let history = store.monitor_history().unwrap();
+            let history = store.monitor_history(false, 86400, 1, 0).unwrap();
             assert_eq!(history["samples"].as_array().unwrap().len(), 1);
             assert!(history["samples"][0]["cpu_percent"].is_null());
             assert_eq!(history["metadata"]["scope"], "local");
@@ -399,7 +441,7 @@ mod tests {
         drop(store);
         {
             let store = Store::open(&path).unwrap();
-            let history = store.gpu_history(21600, 60).unwrap();
+            let history = store.monitor_history(true, 21600, 60, 0).unwrap();
             let samples = history["samples"].as_array().unwrap();
             assert_eq!(samples.len(), 2);
             assert_eq!(samples[0]["gpus"][0]["utilization_percent"], 0);
@@ -413,6 +455,32 @@ mod tests {
             assert_eq!(rows, 3);
         }
         let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn host_history_is_bounded_and_incremental() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let db = store.0.lock().unwrap();
+        db.execute_batch("WITH RECURSIVE times(t) AS (VALUES(unixepoch()-86385) UNION ALL SELECT t+15 FROM times WHERE t+15<=unixepoch())
+            INSERT INTO monitor_samples SELECT t,json_object('unix',t,'cpu_percent',NULL) FROM times;").unwrap();
+        drop(db);
+        let full = store.monitor_history(false, 86400, 1, 0).unwrap();
+        assert_eq!(full["samples"].as_array().unwrap().len(), 5760);
+        let hour = store.monitor_history(false, 3600, 15, 0).unwrap();
+        assert!(hour["samples"].as_array().unwrap().len() <= 241);
+        let day = store.monitor_history(false, 86400, 180, 0).unwrap();
+        assert!(day["samples"].as_array().unwrap().len() <= 481);
+        let latest = store.monitor_latest().unwrap()["host"].clone();
+        let cursor = latest["unix"].as_i64().unwrap();
+        assert_eq!(
+            store.monitor_history(false, 3600, 15, cursor - 1).unwrap()["samples"],
+            serde_json::json!([latest])
+        );
+        assert!(
+            store.monitor_history(false, 3600, 15, cursor).unwrap()["samples"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
     }
     #[test]
     fn snapshots_and_restart_are_durable() {

@@ -13,8 +13,20 @@ use std::{
 };
 use tokio::process::{Child, Command};
 
+pub(crate) fn log_tail(path: &std::path::Path) -> std::io::Result<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = File::open(path)?;
+    let end = file.metadata()?.len();
+    let start = end.saturating_sub(65536);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(end - start).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 pub struct Managed {
-    pub unit: Option<String>,
+    pub native: Option<crate::native_owner::NativeOwner>,
+    pub ready: bool,
     pub child: Child,
     pub config: Config,
     pub job: String,
@@ -23,40 +35,84 @@ pub struct Managed {
 impl Managed {
     pub fn status(&mut self) -> Result<Value, String> {
         let exit = self.child.try_wait().map_err(|e| e.to_string())?;
+        let state = if exit.is_some() {
+            if self
+                .native
+                .as_ref()
+                .is_some_and(|owner| owner.group_present())
+            {
+                "residual"
+            } else {
+                "exited"
+            }
+        } else if self.ready {
+            "running"
+        } else {
+            "starting"
+        };
         Ok(
-            json!({"state":if exit.is_none(){"running"}else{"exited"},"engine":self.config.engine,"job":self.job,"model":self.config.model_name}),
+            json!({"state":state,"engine":self.config.engine,"job":self.job,"model":self.config.model_name}),
         )
     }
     pub fn logs(&self) -> Result<String, String> {
-        use std::io::{Read, Seek, SeekFrom};
-        let mut f = File::open(&self.log).map_err(|e| e.to_string())?;
-        let len = f.metadata().map_err(|e| e.to_string())?.len();
-        f.seek(SeekFrom::Start(len.saturating_sub(65536)))
-            .map_err(|e| e.to_string())?;
-        let mut b = vec![];
-        f.read_to_end(&mut b).map_err(|e| e.to_string())?;
-        Ok(String::from_utf8_lossy(&b).into_owned())
+        log_tail(&self.log).map_err(|e| e.to_string())
     }
-    pub async fn stop(&mut self) -> Result<(), String> {
-        if self.child.try_wait().map_err(|e| e.to_string())?.is_none() {
-            if let Some(unit) = &self.unit {
+    pub async fn stop(&mut self) -> Result<String, String> {
+        let Some(owner) = &self.native else {
+            if self.child.try_wait().map_err(|e| e.to_string())?.is_none() {
+                self.child.kill().await.map_err(|e| e.to_string())?;
+            }
+            return Ok("进程已退出".into());
+        };
+        let gpu_pids = owner.gpu_pids(&self.config.gpu_uuids).await;
+        if let Some(unit) = &owner.unit {
+            if self.child.try_wait().map_err(|e| e.to_string())?.is_none() {
                 let mut cmd = Command::new("/usr/bin/systemctl");
                 cmd.args(["stop", unit]);
                 execute(cmd, None, 30).await?;
-                self.child.wait().await.map_err(|e| e.to_string())?;
-                return Ok(());
-            } else if !self.config.native_binary.is_empty() {
-                if let Some(pid) = self.child.id() {
-                    unsafe {
-                        libc::kill(-(pid as i32), libc::SIGKILL);
-                    }
+            }
+        } else if self.child.try_wait().map_err(|e| e.to_string())?.is_none() {
+            // An unreaped child pins its PID. Never signal a group from a saved record.
+            if unsafe { libc::kill(-owner.group, libc::SIGKILL) } != 0 {
+                let err = std::io::Error::last_os_error();
+                if err.raw_os_error() != Some(libc::ESRCH) {
+                    return Err(err.to_string());
                 }
             }
-            self.child.kill().await.map_err(|e| e.to_string())?;
         }
-        Ok(())
+        tokio::time::timeout(Duration::from_secs(30), self.child.wait())
+            .await
+            .map_err(|_| "等待模型主进程退出超时")?
+            .map_err(|e| e.to_string())?;
+        for _ in 0..20 {
+            if !owner.workload_present().await {
+                return Ok(crate::gpu_processes::release_evidence(
+                    &self.config.gpu_uuids,
+                    gpu_pids,
+                )
+                .await);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Err("主进程已退出，仍检测到实例进程组，停止结果待核实".into())
     }
 }
+pub fn cpu_binary() -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let binary = PathBuf::from(
+        std::env::var("PHYXI_LLAMA_SERVER")
+            .map_err(|_| "本地 CPU 后端需配置 PHYXI_LLAMA_SERVER")?,
+    );
+    if !binary.is_absolute()
+        || !binary
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    {
+        return Err("llama-server 必须是可执行文件的绝对路径".into());
+    }
+    Ok(binary)
+}
+
 pub async fn start_local(
     r: &Runtime,
     c: &Config,
@@ -64,14 +120,7 @@ pub async fn start_local(
     store: Arc<Store>,
     cancel: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let binary = std::env::var("PHYXI_LLAMA_SERVER")
-        .map_err(|_| "本地 CPU 后端未启用；设置 PHYXI_LLAMA_SERVER 为 llama-server 绝对路径")?;
-    if !std::path::Path::new(&binary).is_absolute() {
-        return Err("llama-server 必须使用绝对路径".into());
-    }
-    if !std::path::Path::new(&c.model_path).is_file() {
-        return Err("GGUF 文件不存在".into());
-    }
+    let binary = cpu_binary()?;
     store.update(id, "running", "启动 CPU 小模型（2 线程、单并发、无 GPU）")?;
     let log = r.data.join("local-model.log");
     let f = OpenOptions::new()
@@ -100,6 +149,7 @@ pub async fn start_local(
             "2",
             "--n-gpu-layers",
             "0",
+            "--metrics",
             "--no-webui",
             "--log-disable",
         ])
@@ -110,7 +160,8 @@ pub async fn start_local(
         .spawn()
         .map_err(|e| e.to_string())?;
     *r.local.lock().await = Some(Managed {
-        unit: None,
+        native: None,
+        ready: true,
         child,
         config: c.clone(),
         job: id.into(),

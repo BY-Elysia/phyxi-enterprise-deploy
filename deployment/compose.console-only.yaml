@@ -13,8 +13,6 @@ services:
       PHYXI_MANAGED_SERVICES: "1"
       PHYXI_CONTROL_IMAGE: ${PHYXI_CONTROL_IMAGE:-phyxi-console:local}
       PHYXI_GATEWAY_CONTAINER: phyxi-managed-gateway
-      PHYXI_ACCESS_URL: http://127.0.0.1:8766
-      PHYXI_ACCESS_ADMIN_FILE: ${PHYXI_DATA_DIR}/service-secrets/access.token
       # Local loopback HTTP only; enterprise Compose keeps HTTPS secure cookies.
       PHYXI_LOCAL_HTTP_LOGIN: "1"
       PHYXI_STATE_DIR: ${PHYXI_DATA_DIR:?Set PHYXI_DATA_DIR to an absolute host directory}

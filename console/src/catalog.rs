@@ -48,6 +48,8 @@ pub struct Parameters {
     pub tool_parser: String,
     pub reasoning_parser: String,
     pub verify_tools: bool,
+    #[serde(default)]
+    pub verify_code: bool,
     pub verify_images: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -74,6 +76,8 @@ pub struct Gateway {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Workspace {
+    #[serde(default)]
+    pub deployment: String,
     #[serde(default)]
     pub generation: crate::generation::Generation,
     pub gateway: String,
@@ -135,8 +139,9 @@ impl Catalog {
         self.validate_refs(kind, &record.data)?;
         let is_new = old.is_none();
         let entries = self.records.entry(kind.into()).or_default();
-        if is_new && entries.len() >= 100 {
-            return Err("每类最多保存 100 份配置".into());
+        let limit = crate::limits::positive("PHYXI_MAX_RECORDS_PER_KIND", 1000)?;
+        if is_new && entries.len() as u64 >= limit {
+            return Err(format!("每类最多保存 {limit} 份配置"));
         }
         if kind == "models"
             && !self.registered_model_paths.get(id).is_some_and(|path| {
@@ -247,6 +252,7 @@ impl Catalog {
             tool_parser: r.tool_parser,
             reasoning_parser: r.reasoning_parser,
             verify_tools: r.verify_tools,
+            verify_code: r.verify_code,
             verify_images: r.verify_images,
             vllm: r.vllm,
         };
@@ -273,7 +279,7 @@ fn refs(kind: &str) -> Vec<(&'static str, &'static str)> {
             ("runtime", "runtimes"),
         ],
         "gateways" => vec![("deployment", "deployments")],
-        "workspaces" => vec![("gateway", "gateways")],
+        "workspaces" => vec![("gateway", "gateways"), ("deployment", "deployments")],
         _ => vec![],
     }
 }
@@ -354,8 +360,8 @@ fn validate(kind: &str, v: &Value) -> Result<(), String> {
             {
                 return Err("服务模型名格式无效".into());
             }
-            if d.port < 1024 || d.gpu_uuids.len() > 16 {
-                return Err("端口或 GPU 数量无效".into());
+            if d.port < 1024 {
+                return Err("模型端口须大于或等于 1024".into());
             }
         }
         "gateways" => {
@@ -374,6 +380,17 @@ fn validate(kind: &str, v: &Value) -> Result<(), String> {
             config.validate()?;
         }
         "workspaces" => {
+            if v["gateway"].as_str().unwrap_or_default().trim().is_empty() {
+                return Err("请选择接入网关".into());
+            }
+            if v["deployment"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .is_empty()
+            {
+                return Err("请选择部署实例".into());
+            }
             let w: Workspace = decode(v.clone())?;
             w.generation.validate()?;
             if w.credential_env.is_empty()
@@ -407,7 +424,7 @@ pub fn migrate(s: &Store) -> Result<(), String> {
         ),
         (
             "runtimes",
-            json!({"engine":c.engine,"max_model_len":c.max_model_len,"max_num_seqs":c.max_num_seqs,"gpu_memory_utilization":c.gpu_memory_utilization,"tool_parser":c.tool_parser,"reasoning_parser":c.reasoning_parser,"verify_tools":c.verify_tools,"verify_images":c.verify_images,"vllm":c.vllm}),
+            json!({"engine":c.engine,"max_model_len":c.max_model_len,"max_num_seqs":c.max_num_seqs,"gpu_memory_utilization":c.gpu_memory_utilization,"tool_parser":c.tool_parser,"reasoning_parser":c.reasoning_parser,"verify_code":c.verify_code,"verify_tools":c.verify_tools,"verify_images":c.verify_images,"vllm":c.vllm}),
         ),
         (
             "deployments",
@@ -491,7 +508,7 @@ mod tests {
         assert!(c.put("images", "legacy", i).is_err());
     }
     #[test]
-    fn independent_profiles_need_no_deployment() {
+    fn independent_gateway_and_project_binding_validation() {
         let mut c = Catalog::default();
         c.put(
             "gateways",
@@ -512,9 +529,7 @@ mod tests {
                 data: json!({"gateway":"g","credential_env":"PHYXI_API_KEY"}),
             },
         )
-        .unwrap();
-        assert!(c.delete("gateways", "g").is_err());
-        c.delete("workspaces", "w").unwrap();
+        .unwrap_err();
         c.delete("gateways", "g").unwrap();
     }
 }

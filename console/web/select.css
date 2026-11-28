@@ -1,0 +1,83 @@
+/* Single-choice fields in the console and developer portal. Let the text set the height. */
+select:not([multiple]):is(:not([size]), [size="1"]) {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  block-size: auto;
+  min-block-size: 2.5rem;
+  padding: .45em .8em;
+  border: 1px solid #cdd6df;
+  border-radius: 7px;
+  background-color: #fff;
+  color: #24384c;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.55;
+  cursor: pointer;
+}
+select:enabled:hover { border-color: #8b9eaf; }
+select:focus-visible {
+  outline: 2px solid #5078a3;
+  outline-offset: 2px;
+}
+select:disabled { color: #677785; background-color: #f4f6f8; cursor: default; }
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  select:not([multiple]):is(:not([size]), [size="1"]) {
+    appearance: base-select;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .9em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+  select::picker-icon {
+    content: "";
+    flex: none;
+    inline-size: .42em;
+    block-size: .42em;
+    margin-inline: .15em;
+    border: solid currentColor;
+    border-width: 0 1.6px 1.6px 0;
+    color: #657786;
+    transform: translateY(-.12em) rotate(45deg);
+  }
+  select:open::picker-icon { transform: translateY(.12em) rotate(225deg); }
+  select:not([multiple]):is(:not([size]), [size="1"])::picker(select) {
+    appearance: base-select;
+    box-sizing: border-box;
+    margin-block: 4px;
+    padding: 4px;
+    inline-size: max-content;
+    min-inline-size: min(anchor-size(width), calc(100vw - 16px));
+    max-inline-size: min(38rem, calc(100vw - 16px));
+    max-block-size: min(24rem, 48dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: white;
+    color: #24384c;
+    border: 1px solid #cdd6df;
+    border-radius: 9px;
+    box-shadow: 0 6px 20px #22364b24;
+  }
+  select:not([multiple]):is(:not([size]), [size="1"]) option {
+    min-block-size: 2.3em;
+    padding: .45em .7em;
+    gap: .65em;
+    border-radius: 5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font: inherit;
+  }
+  select option:checked { color: #193d5e; background-color: #edf3f8; }
+  select option:enabled:is(:hover, :focus-visible) { background-color: #e1ebf3; }
+  select option:disabled { color: #818b94; }
+  select option::checkmark { order: 1; margin-inline-start: auto; }
+}
+@media (forced-colors: active) {
+  select:focus-visible { outline-color: Highlight; }
+  select option:checked { color: SelectedItemText; background-color: SelectedItem; }
+}

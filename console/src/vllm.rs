@@ -15,33 +15,33 @@ pub fn schema() -> Value {
         {"key":"dtype","label":"计算精度","group":"基础参数","choices":["auto","half","float16","bfloat16","float","float32"]},
         {"key":"quantization","label":"量化方法","group":"基础参数","choices":["awq","gptq","gptq_marlin","awq_marlin","fp8","compressed-tensors","bitsandbytes","gguf"]},
         {"key":"kv-cache-dtype","label":"KV 缓存精度","group":"显存与缓存","choices":["auto","bfloat16","fp8","fp8_e4m3","fp8_e5m2"]},
-        {"key":"kv-cache-memory-bytes","label":"每张 GPU 的 KV 缓存字节数","group":"显存与缓存","type":"integer","min":1,"max":1099511627776u64,"help":"显式设置时优先于显存使用比例。"},
-        {"key":"cpu-offload-gb","label":"每张 GPU 的 CPU 卸载容量（GiB）","group":"显存与缓存","type":"number","min":0,"max":1024},
-        {"key":"swap-space","label":"每张 GPU 的 CPU 交换空间（GiB）","group":"显存与缓存","type":"number","min":0,"max":1024},
+        {"key":"kv-cache-memory-bytes","label":"每张 GPU 的 KV 缓存字节数","group":"显存与缓存","type":"integer","min":1,"help":"显式设置时优先于显存使用比例。"},
+        {"key":"cpu-offload-gb","label":"每张 GPU 的 CPU 卸载容量（GiB）","group":"显存与缓存","type":"number","min":0},
+        {"key":"swap-space","label":"每张 GPU 的 CPU 交换空间（GiB）","group":"显存与缓存","type":"number","min":0},
         {"key":"enable-prefix-caching","label":"前缀缓存","group":"显存与缓存","type":"boolean"},
         {"key":"calculate-kv-scales","label":"动态计算 KV 缓存缩放因子","group":"显存与缓存","type":"boolean"},
-        {"key":"max-num-batched-tokens","label":"每批次最大 Token 数","group":"批处理与调度","type":"integer","min":1,"max":16777216},
+        {"key":"max-num-batched-tokens","label":"每批次最大 Token 数","group":"批处理与调度","type":"integer","min":1},
         {"key":"enable-chunked-prefill","label":"分块预填充","group":"批处理与调度","type":"boolean"},
-        {"key":"max-num-partial-prefills","label":"并行部分预填充数","group":"批处理与调度","type":"integer","min":1,"max":256},
-        {"key":"max-long-partial-prefills","label":"并行长请求预填充数","group":"批处理与调度","type":"integer","min":1,"max":256},
-        {"key":"long-prefill-token-threshold","label":"长请求 Token 阈值","group":"批处理与调度","type":"integer","min":0,"max":1048576},
+        {"key":"max-num-partial-prefills","label":"并行部分预填充数","group":"批处理与调度","type":"integer","min":1},
+        {"key":"max-long-partial-prefills","label":"并行长请求预填充数","group":"批处理与调度","type":"integer","min":1},
+        {"key":"long-prefill-token-threshold","label":"长请求 Token 阈值","group":"批处理与调度","type":"integer","min":0},
         {"key":"scheduling-policy","label":"调度策略","group":"批处理与调度","choices":["fcfs","priority"]},
-        {"key":"pipeline-parallel-size","label":"流水线并行数（PP）","group":"执行与并行","type":"integer","min":1,"max":16,"help":"TP 自动计算为所选 GPU 数 ÷ PP，必须整除；仅支持单机。"},
+        {"key":"pipeline-parallel-size","label":"流水线并行数（PP）","group":"执行与并行","type":"integer","min":1,"help":"TP 自动计算为所选 GPU 数 ÷ PP，必须整除；仅支持单机。"},
         {"key":"enable-expert-parallel","label":"MoE 专家并行","group":"执行与并行","type":"boolean"},
         {"key":"enforce-eager","label":"强制 Eager 执行","group":"执行与并行","type":"boolean"},
         {"key":"disable-custom-all-reduce","label":"禁用自定义 All-reduce","group":"执行与并行","type":"boolean"},
         {"key":"seed","label":"引擎随机种子","group":"执行与并行","type":"integer","min":0,"max":4294967295u64},
-        {"key":"tokenizer","label":"Tokenizer 容器路径","group":"模型适配","type":"path","help":"仅允许 /model 或其子路径，使用已挂载的本地文件。"},
+        {"key":"tokenizer","label":"Tokenizer 相对路径","group":"模型适配","type":"path","help":"使用模型目录内的文件或目录，/model 表示模型目录本身。"},
         {"key":"tokenizer-mode","label":"Tokenizer 模式","group":"模型适配","choices":["auto","slow","mistral","custom"]},
-        {"key":"chat-template","label":"聊天模板容器路径","group":"模型适配","type":"path","help":"例如 /model/chat_template.jinja；不填写则使用模型默认模板。"},
+        {"key":"chat-template","label":"聊天模板相对路径","group":"模型适配","type":"path","help":"例如 templates/chat_template.jinja；不填写则使用模型默认模板。"},
         {"key":"limit-mm-per-prompt","label":"每请求多模态输入限制（JSON）","group":"模型适配","type":"json","help":"例如 {\"image\":4,\"video\":0}；这里只设置输入数量上限。"},
         {"key":"rope-scaling","label":"RoPE 缩放（JSON）","group":"模型适配","type":"json","help":"例如 {\"rope_type\":\"yarn\",\"factor\":2.0,\"original_max_position_embeddings\":32768}。"},
-        {"key":"rope-theta","label":"RoPE theta","group":"模型适配","type":"number","min":1,"max":1000000000},
+        {"key":"rope-theta","label":"RoPE theta","group":"模型适配","type":"number","min":1},
         {"key":"compilation-config","label":"编译配置（JSON）","group":"执行与并行","type":"json","help":"支持 level（0–3）、cudagraph_capture_sizes、max_capture_size；具体支持取决于镜像版本。"},
         {"key":"structured-outputs-config","label":"结构化输出后端（JSON）","group":"模型适配","type":"json","help":"例如 {\"backend\":\"xgrammar\"}；仅设置引擎后端，请求的 JSON Schema 由客户端发送。"},
         {"key":"block-size","label":"KV 缓存块大小","extension":true,"choices":[8,16,32]},
-        {"key":"max-logprobs","label":"返回 logprobs 上限","extension":true,"type":"integer","min":0,"max":1000},
-        {"key":"max-parallel-loading-workers","label":"权重加载工作进程上限","extension":true,"type":"integer","min":1,"max":16},
+        {"key":"max-logprobs","label":"返回 logprobs 上限","extension":true,"type":"integer","min":0},
+        {"key":"max-parallel-loading-workers","label":"权重加载工作进程上限","extension":true,"type":"integer","min":1},
         {"key":"disable-log-stats","label":"关闭统计日志","extension":true,"type":"boolean"},
         {"key":"disable-sliding-window","label":"关闭滑动窗口","extension":true,"type":"boolean"},
         {"key":"disable-cascade-attn","label":"关闭级联注意力","extension":true,"type":"boolean"}
@@ -58,7 +58,7 @@ fn json_valid(key: &str, v: &Value) -> bool {
     }
     m.iter().all(|(k, v)| match key {
         "limit-mm-per-prompt" => {
-            ["image", "video", "audio"].contains(&k.as_str()) && bounded_integer(v, 0, 256)
+            ["image", "video", "audio"].contains(&k.as_str()) && v.as_u64().is_some()
         }
         "rope-scaling" => match k.as_str() {
             "rope_type" => v.as_str().is_some_and(|s| {
@@ -68,7 +68,7 @@ fn json_valid(key: &str, v: &Value) -> bool {
             | "high_freq_factor" => v
                 .as_f64()
                 .is_some_and(|n| n.is_finite() && n > 0.0 && n <= 1000000.0),
-            "original_max_position_embeddings" => bounded_integer(v, 1, 1048576),
+            "original_max_position_embeddings" => bounded_integer(v, 1, u32::MAX.into()),
             "short_factor" | "long_factor" => v.as_array().is_some_and(|a| {
                 !a.is_empty()
                     && a.len() <= 256
@@ -142,16 +142,17 @@ impl Options {
                         "integer" => bounded_integer(
                             value,
                             spec["min"].as_u64().unwrap(),
-                            spec["max"].as_u64().unwrap(),
+                            spec["max"].as_u64().unwrap_or(u64::MAX),
                         ),
                         "number" => value.as_f64().is_some_and(|n| {
                             n.is_finite()
                                 && n >= spec["min"].as_f64().unwrap()
-                                && n <= spec["max"].as_f64().unwrap()
+                                && spec["max"].as_f64().is_none_or(|max| n <= max)
                         }),
                         "path" => value.as_str().is_some_and(|s| {
                             s.len() <= 1024
-                                && (s == "/model" || s.starts_with("/model/"))
+                                && ((key == "tokenizer" && s == "/model")
+                                    || !model_relative(s).split('/').any(str::is_empty))
                                 && !s.contains(['\n', '\r', '\0', '\\'])
                                 && !s.split('/').any(|p| p == ".." || p == ".")
                         }),
@@ -206,6 +207,14 @@ impl Options {
     }
 }
 
+pub fn model_relative(path: &str) -> &str {
+    if path == "/model" {
+        ""
+    } else {
+        path.strip_prefix("/model/").unwrap_or(path)
+    }
+}
+
 pub fn serve_args(c: &crate::config::Config, model: &str, host: &str, port: u16) -> Vec<String> {
     let mut args = vec![
         "serve".into(),
@@ -226,7 +235,21 @@ pub fn serve_args(c: &crate::config::Config, model: &str, host: &str, port: u16)
         c.gpu_memory_utilization.to_string(),
         "--disable-log-requests".into(),
     ];
-    args.extend(c.vllm.args());
+    let mut options = c.vllm.clone();
+    for key in ["chat-template", "tokenizer"] {
+        if let Some(Value::String(path)) = options.parameters.get_mut(key) {
+            let relative = model_relative(path);
+            *path = if relative.is_empty() {
+                model.to_owned()
+            } else {
+                std::path::Path::new(model)
+                    .join(relative)
+                    .to_string_lossy()
+                    .into_owned()
+            };
+        }
+    }
+    args.extend(options.args());
     if !c.tool_parser.is_empty() {
         args.extend([
             "--enable-auto-tool-choice".into(),
@@ -245,6 +268,24 @@ mod tests {
     use super::*;
     fn options(v: Value) -> Options {
         serde_json::from_value(v).unwrap()
+    }
+    #[test]
+    fn template_uses_the_runtime_model_directory() {
+        for path in ["templates/chat.jinja", "/model/templates/chat.jinja"] {
+            let mut c = crate::config::fixture();
+            c.vllm = options(
+                json!({"parameters":{"chat-template":path,"tokenizer":"/model","max-num-partial-prefills":1024,"max-long-partial-prefills":512}}),
+            );
+            c.validate().unwrap();
+            for root in ["/model", "/data/weights/run"] {
+                let args = serve_args(&c, root, "127.0.0.1", c.port);
+                assert!(args
+                    .windows(2)
+                    .any(|pair| pair[0] == "--tokenizer" && pair[1] == root));
+                assert!(args.windows(2).any(|pair| pair[0] == "--chat-template"
+                    && pair[1] == format!("{root}/templates/chat.jinja")));
+            }
+        }
     }
     #[test]
     fn optional_values_and_json_remain_distinct_argv_entries() {

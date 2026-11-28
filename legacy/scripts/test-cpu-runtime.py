@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix='phyxi-doc-audit-') as temp:
    if self.headers.get('Authorization')!='Bearer test-token':self.send({},401);return False
    return True
   def do_GET(self):
-   if self.authorized():self.send({'data':[{'id':'glm-5.3-flash'}]})
+   if self.authorized():self.send({'data':[{'id':'fixture-model'}]})
   def do_POST(self):
    if not self.authorized():return
    body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix='phyxi-doc-audit-') as temp:
    self.send({'choices':[{'message':message,'finish_reason':finish}],'usage':{'prompt_tokens':10,'completion_tokens':3,'total_tokens':13}})
  server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(cert,key);server.socket=ctx.wrap_socket(server.socket,server_side=True)
  worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
- base=['--base-url',f'https://127.0.0.1:{server.server_port}/v1','--ca',str(cert),'--token-file',str(p/'token')]
+ base=['--base-url',f'https://127.0.0.1:{server.server_port}/v1','--ca',str(cert),'--token-file',str(p/'token'),'--model','fixture-model']
  try:
   r=subprocess.run([sys.executable,str(assets/'verify-api.py'),*base,'--output',str(p/'verify.json')],capture_output=True,text=True)
   assert r.returncode==0,r.stderr
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix='phyxi-doc-audit-') as temp:
  finally:server.shutdown();server.server_close();worker.join()
  # Exercise private client lifecycle using a fake CLI, not a model or GPU.
  fake=p/'opencode-test';fake.write_text('#!'+sys.executable+'\nimport sys,time\nif "--version" in sys.argv: print("opencode v2.2.0");sys.exit(0)\nprint("server password: test-password",flush=True)\nwhile True:time.sleep(1)\n');fake.chmod(0o700)
- args=[sys.executable,str(assets/'start-client.py'),'--root',str(p/'private'),'--binary',str(fake),*base[:2],'--ca',str(cert),'--token-file',str(p/'token')]
+ args=[sys.executable,str(assets/'start-client.py'),'--root',str(p/'private'),'--binary',str(fake),*base[:2],'--ca',str(cert),'--token-file',str(p/'token'),'--model','fixture-model']
  try:
   r=subprocess.run(args,capture_output=True,text=True);assert r.returncode==0,r.stderr
   r=subprocess.run(args,capture_output=True,text=True);assert r.returncode!=0

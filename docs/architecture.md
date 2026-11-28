@@ -16,6 +16,7 @@ flowchart TB
  TASK --> ART[模型文件与版本清单]
  TASK --> MODEL[模型实例管理]
  MODEL --> V[vLLM 或 SGLang / Docker / 指定 GPU]
+ MODEL --> N[本机 vLLM / 引擎选择设备或指定 NVIDIA GPU]
  MODEL --> L[llama.cpp / 本地 CPU 测试]
  TASK --> GW[Nginx / TLS / 工作站认证]
  TASK --> VERIFY[接口验收 / 发布记录 / 导出]
@@ -41,7 +42,7 @@ flowchart TB
 
 ## 配置、运行与发布
 
-独立的模型、镜像、运行参数、部署、网关和工作区记录由 `catalog.rs` 验证，`catalog_api.rs` 负责 CRUD、引用解析与实例归属检查；`config.rs` 是组合后传给运行时的强类型配置，不再是前端唯一草稿。配置库存于 SQLite 的 `catalog-v1`，每类最多 100 条，修订号用于检测陈旧写入；外键引用由应用层在串行写入锁内验证。
+独立的模型、镜像、运行参数、部署、网关和工作区记录由 `catalog.rs` 验证，`catalog_api.rs` 负责 CRUD、引用解析与实例归属检查；`config.rs` 是组合后传给运行时的强类型配置，不再是前端唯一草稿。配置库存于 SQLite 的 `catalog-v1`，每类默认最多 1000 条，可通过 `PHYXI_MAX_RECORDS_PER_KIND` 调整，修订号用于检测陈旧写入；外键引用由应用层在串行写入锁内验证。
 
 配置草稿通过强类型 DTO 保存。开始任务时固定模型和网关配置；模型快照在 jobs 表，网关快照在 `task-context:<id>`。完整依赖树和各记录修订号保存在 `composition:<id>`，发布记录也保存该快照。任务互斥避免并发修改实例；执行期间拒绝配置写入，任务结束后可编辑共享配置，而运行实例继续使用启动快照。数据库持久化快照与事件，不承担“容器一定活着”的推断。
 

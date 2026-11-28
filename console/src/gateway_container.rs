@@ -13,7 +13,7 @@ use tokio::process::Command;
 struct Active {
     generation: String,
     gateway: GatewayConfig,
-    model: Config,
+    model: Option<Config>,
 }
 
 pub fn name() -> Option<String> {
@@ -28,9 +28,11 @@ async fn docker(args: &[String]) -> Result<String, String> {
     execute(command, None, 15).await
 }
 
-pub async fn check(g: &Gateway) -> Result<String, String> {
+async fn inspect(g: &Gateway) -> Result<serde_json::Value, String> {
     if crate::services::enabled() {
-        crate::services::absent(g).await?;
+        return crate::services::managed_gateway(g)
+            .await?
+            .ok_or_else(|| "网关容器尚未部署".into());
     }
     let name = name().ok_or("未配置独立网关容器")?;
     if name.starts_with('-')
@@ -52,10 +54,24 @@ pub async fn check(g: &Gateway) -> Result<String, String> {
     if v["Config"]["Labels"]["io.phyxi.role"] != "gateway" || !mounted {
         return Err("拒绝操作非本状态目录所属的网关容器".into());
     }
+    Ok(v.clone())
+}
+
+pub async fn check(g: &Gateway) -> Result<String, String> {
+    let v = inspect(g).await?;
     if v["State"]["Running"] != true {
         return Err("独立网关容器未运行，请通过 Compose 恢复".into());
     }
-    Ok(name)
+    Ok(v["Id"].as_str().ok_or("网关容器缺少 ID")?.to_owned())
+}
+
+pub async fn logs(g: &Gateway) -> Result<String, String> {
+    let container = inspect(g).await?;
+    let name = container["Id"]
+        .as_str()
+        .ok_or("网关容器缺少 ID")?
+        .to_owned();
+    docker(&["logs".into(), "--tail".into(), "100".into(), name]).await
 }
 
 async fn nginx(g: &Gateway, args: &[&str]) -> Result<(), String> {
@@ -134,10 +150,16 @@ pub async fn apply(g: &Gateway, text: &str) -> Result<(), String> {
 }
 
 pub async fn running(g: &Gateway) -> Result<bool, String> {
-    if crate::services::enabled() && crate::services::absent(g).await? {
-        return Ok(false);
+    if crate::services::enabled() {
+        if crate::services::managed_gateway(g)
+            .await?
+            .is_none_or(|v| v["State"]["Running"] != true)
+        {
+            return Ok(false);
+        }
+    } else {
+        check(g).await?;
     }
-    check(g).await?;
     let path = g.dir.join("active-container.json");
     if !path.exists() {
         return Ok(false);
@@ -161,7 +183,7 @@ pub async fn matches(g: &Gateway, c: &GatewayConfig, m: &Config) -> Result<(), S
         &fs::read(g.dir.join("active-container.json")).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    if active.gateway != *c || active.model != *m {
+    if active.gateway != *c || active.model.as_ref() != Some(m) {
         return Err("运行网关与当前配置不匹配，请先停止后重新应用".into());
     }
     Ok(())
@@ -177,7 +199,12 @@ async fn observed() -> Result<String, String> {
     execute(cmd, None, 3).await
 }
 
-pub async fn start(g: &Gateway, c: &GatewayConfig, m: &Config, text: &str) -> Result<(), String> {
+pub async fn start(
+    g: &Gateway,
+    c: &GatewayConfig,
+    m: Option<&Config>,
+    text: &str,
+) -> Result<(), String> {
     let generation = format!("{:x}", Sha256::digest(text.as_bytes()));
     let address = if std::env::var("PHYXI_GATEWAY_BRIDGE").as_deref() == Ok("1") {
         "0.0.0.0"
@@ -212,7 +239,7 @@ pub async fn start(g: &Gateway, c: &GatewayConfig, m: &Config, text: &str) -> Re
         &serde_json::to_vec(&Active {
             generation,
             gateway: c.clone(),
-            model: m.clone(),
+            model: m.cloned(),
         })
         .map_err(|e| e.to_string())?,
     )
@@ -263,7 +290,7 @@ mod docker_tests {
         let model = crate::config::fixture();
         assert!(!gateway.running().await.unwrap());
         gateway.certificates(&config).await.unwrap();
-        gateway.start(&config, &model).await.unwrap();
+        gateway.start(&config, Some(&model)).await.unwrap();
         assert!(gateway.running().await.unwrap());
         let generation = observed().await.unwrap();
         let mut anonymous = Command::new("curl");
@@ -279,7 +306,7 @@ mod docker_tests {
             "%{http_code}",
             "https://localhost:18443/v1/models",
         ]);
-        assert_eq!(execute(anonymous, None, 10).await.unwrap(), "401");
+        assert_eq!(execute(anonymous, None, 10).await.unwrap(), "404");
         drop(gateway);
         let recovered = Gateway::new(&root);
         assert!(recovered.running().await.unwrap());
@@ -291,10 +318,13 @@ mod docker_tests {
         let mut invalid = config.clone();
         invalid.tls_mode = "enterprise".into();
         invalid.cert_file = root.join("missing-certificate.pem").display().to_string();
-        assert!(recovered.apply_config(&invalid, &model).await.is_err());
+        assert!(recovered
+            .apply_config(&invalid, Some(&model))
+            .await
+            .is_err());
         assert_eq!(fs::read(recovered.dir.join("nginx.conf")).unwrap(), prior);
         assert_eq!(observed().await.unwrap(), generation);
-        recovered.apply_config(&config, &model).await.unwrap();
+        recovered.apply_config(&config, Some(&model)).await.unwrap();
         recovered.matches(&config, &model).await.unwrap();
         let applied: Active =
             serde_json::from_slice(&fs::read(recovered.dir.join("active-container.json")).unwrap())

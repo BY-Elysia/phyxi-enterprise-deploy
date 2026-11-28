@@ -56,11 +56,14 @@ async fn exchange(request: Request) -> Result<Response, Box<dyn std::error::Erro
     });
     let response = sender.send_request(request).await?;
     let status = response.status();
+    let location = response.headers().get(header::LOCATION).cloned();
     let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
-    let bytes = to_bytes(Body::new(response.into_body()), 4 * 1024 * 1024).await?;
-    let mut response = (status, bytes).into_response();
+    let mut response = (status, Body::new(response.into_body())).into_response();
     if let Some(v) = content_type {
         response.headers_mut().insert(header::CONTENT_TYPE, v);
+    }
+    if let Some(location) = location {
+        response.headers_mut().insert(header::LOCATION, location);
     }
     Ok(response)
 }

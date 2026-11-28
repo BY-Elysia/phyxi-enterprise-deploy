@@ -1,6 +1,6 @@
 #[cfg(test)]
 use crate::gateway;
-use crate::{access, catalog, services, tasks, App, Result};
+use crate::{catalog, services, tasks, App, Result};
 use axum::{
     extract::{Path, State},
     Json,
@@ -59,13 +59,11 @@ pub(crate) async fn gateway_readiness(
     let services_ready = !services::enabled()
         || services["components"]
             .as_array()
-            .is_some_and(|c| c.len() == 2 && c.iter().all(|v| v["state"] == "running"));
+            .is_some_and(|c| !c.is_empty() && c.iter().all(|v| v["state"] == "running"));
     let mut changed =
         owned && active["data"] != serde_json::to_value(&gateway).map_err(|e| e.to_string())?;
     if owned && model_ready {
-        if access::configured() {
-            gateway.config.workspace_scope = id.clone();
-        }
+        gateway.config.workspace_scope = id.clone();
         let config = tasks::active_config(&a.runtime, &a.store).await?;
         changed |= a.gateway.matches(&gateway.config, &config).await.is_err();
     }
@@ -112,6 +110,10 @@ fn gateway_change_plan(
             ("port", "HTTPS 端口"),
             ("allowed_cidrs", "允许来源网段"),
             ("tls_mode", "证书模式"),
+            ("worker_connections", "连接容量"),
+            ("connections_per_ip", "来源 IP 并发上限"),
+            ("request_body_mib", "请求体上限"),
+            ("read_timeout_seconds", "推理空闲超时"),
         ] {
             if active["data"]["config"][key] != current[key] {
                 changes.push(label);

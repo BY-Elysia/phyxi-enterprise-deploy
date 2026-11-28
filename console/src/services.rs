@@ -1,4 +1,4 @@
-//! Optional, console-owned support containers. No other workload may be adopted.
+//! Lifecycle of the console-owned Nginx gateway.
 use crate::{command::execute, gateway::Gateway, runtime::Runtime, store::Store};
 use serde_json::{json, Value};
 use std::{
@@ -9,7 +9,6 @@ use std::{
     },
 };
 use tokio::process::Command;
-const ACCESS: &str = "phyxi-managed-access";
 const GATEWAY: &str = "phyxi-managed-gateway";
 const OWNER: &str = "io.phyxi.console.owner";
 pub fn enabled() -> bool {
@@ -18,7 +17,7 @@ pub fn enabled() -> bool {
 async fn docker(r: &Runtime, args: &[String]) -> Result<String, String> {
     execute(crate::docker::command(&r.docker_host, args), None, 30).await
 }
-async fn inspect(r: &Runtime, name: &str) -> Result<Option<Value>, String> {
+async fn inspect(r: &Runtime) -> Result<Option<Value>, String> {
     let names = docker(
         r,
         &[
@@ -30,20 +29,15 @@ async fn inspect(r: &Runtime, name: &str) -> Result<Option<Value>, String> {
         ],
     )
     .await?;
-    if !names.lines().any(|s| s == name) {
+    if !names.lines().any(|s| s == GATEWAY) {
         return Ok(None);
     }
-    let rows: Value = serde_json::from_str(&docker(r, &["inspect".into(), name.into()]).await?)
+    let rows: Value = serde_json::from_str(&docker(r, &["inspect".into(), GATEWAY.into()]).await?)
         .map_err(|e| e.to_string())?;
     let v = rows[0].clone();
-    let role = if name == ACCESS { "access" } else { "gateway" };
-    let mount = if name == ACCESS {
-        r.data.join("access")
-    } else {
-        r.data.join("gateway")
-    };
+    let mount = r.data.join("gateway");
     if v["Config"]["Labels"][OWNER] != r.owner
-        || v["Config"]["Labels"]["io.phyxi.role"] != role
+        || v["Config"]["Labels"]["io.phyxi.role"] != "gateway"
         || v["HostConfig"]["NetworkMode"] != "host"
         || !v["Mounts"].as_array().is_some_and(|ms| {
             ms.iter().any(|m| {
@@ -52,7 +46,7 @@ async fn inspect(r: &Runtime, name: &str) -> Result<Option<Value>, String> {
             })
         })
     {
-        return Err(format!("拒绝操作不属于当前控制台的容器：{name}"));
+        return Err(format!("拒绝操作不属于当前控制台的容器：{GATEWAY}"));
     }
     Ok(Some(v))
 }
@@ -60,28 +54,24 @@ pub async fn status(r: &Runtime) -> Result<Value, String> {
     if !enabled() {
         return Ok(json!({"managed":false}));
     }
-    let mut rows = vec![];
-    for (name, label) in [(ACCESS, "工作区鉴权服务"), (GATEWAY, "Nginx 网关")] {
-        let v = match inspect(r, name).await {
-            Ok(v) => v,
-            Err(error) => {
-                rows.push(json!({"name":label,"container":name,"state":"unknown","detail":error}));
-                continue;
-            }
-        };
-        rows.push(json!({"name":label,"container":name,"state":v.as_ref().map(|v|v["State"]["Status"].clone()).unwrap_or(json!("absent"))}));
+    let mut gateway = json!({"name":"Nginx 网关","container":GATEWAY});
+    match inspect(r).await {
+        Ok(Some(v)) => gateway["state"] = v["State"]["Status"].clone(),
+        Ok(None) => gateway["state"] = json!("absent"),
+        Err(error) => {
+            gateway["state"] = json!("unknown");
+            gateway["detail"] = json!(error);
+        }
     }
     Ok(
-        json!({"managed":true,"components":rows,"gateway_image":crate::image_sources::load(&r.data)?.gateway_image}),
+        json!({"managed":true,"components":[gateway],"gateway_image":crate::image_sources::load(&r.data)?.gateway_image}),
     )
 }
-pub async fn absent(g: &Gateway) -> Result<bool, String> {
+pub async fn managed_gateway(g: &Gateway) -> Result<Option<Value>, String> {
     let data = g.dir.parent().ok_or("状态目录无效")?.to_path_buf();
     let owner = fs::read_to_string(data.join("owner")).map_err(|e| e.to_string())?;
     let r = Runtime::new(owner.trim().into(), crate::docker::host(), data);
-    Ok(inspect(&r, GATEWAY)
-        .await?
-        .is_none_or(|v| v["State"]["Running"] != true))
+    inspect(&r).await
 }
 pub async fn run(
     r: &Runtime,
@@ -94,24 +84,17 @@ pub async fn run(
     if !enabled() {
         return Err("请使用单控制台安装模式；现有外部 Compose 组件不会被接管".into());
     }
-    // Validate every name before making any mutation.
-    let access = inspect(r, ACCESS).await?;
-    let gateway = inspect(r, GATEWAY).await?;
+    let gateway = inspect(r).await?;
     if !start {
         if g.running().await? {
             return Err("请先在网关页停止业务入口，再停止接入组件".into());
         }
-        for (name, v) in [(GATEWAY, gateway), (ACCESS, access)] {
-            if v.is_some() {
-                docker(r, &["stop".into(), name.into()]).await?;
-            }
+        if let Some(container) = gateway {
+            let id = container["Id"].as_str().ok_or("网关容器缺少 ID")?;
+            docker(r, &["stop".into(), id.into()]).await?;
         }
         return Ok(());
     }
-    let image = std::env::var("PHYXI_CONTROL_IMAGE").unwrap_or("phyxi-console:local".into());
-    crate::catalog::image_valid(&image)?;
-    // Same installed console image, never download an unrelated authentication implementation.
-    docker(r, &["image".into(), "inspect".into(), image.clone()]).await?;
     let gateway_reference = crate::image_sources::load(&r.data)?.gateway_image;
     if gateway.is_none() && r.local_image(&gateway_reference).await.is_err() {
         store.update(id, "running", "下载 Nginx 镜像")?;
@@ -130,15 +113,8 @@ pub async fn run(
         return Err("任务已取消".into());
     }
     use std::os::unix::fs::PermissionsExt;
-    for d in [
-        r.data.join("access"),
-        r.data.join("service-secrets"),
-        g.dir.clone(),
-    ] {
-        fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-        fs::set_permissions(d, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-    }
-    crate::private_file(&r.data.join("service-secrets/access.token")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&g.dir).map_err(|e| e.to_string())?;
+    fs::set_permissions(&g.dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     let management = g.dir.join("management.conf");
     if !management.exists() {
         fs::write(&management, "").map_err(|e| e.to_string())?;
@@ -148,21 +124,17 @@ pub async fn run(
         fs::write(&config, crate::gateway_container::bootstrap(&g.dir)?)
             .map_err(|e| e.to_string())?;
     }
-    for (name, existing, role) in [(ACCESS, access, "access"), (GATEWAY, gateway, "gateway")] {
-        if cancel.load(Ordering::SeqCst) {
-            return Err("任务已取消".into());
-        }
-        store.update(id, "running", &format!("启动 {role} 组件"))?;
-        if existing.is_some() {
-            docker(r, &["start".into(), name.into()]).await?;
-            continue;
-        }
-        let mount = r.data.join(role);
-        let mut args = vec![
+    store.update(id, "running", "启动 Nginx 网关")?;
+    if let Some(container) = gateway {
+        let id = container["Id"].as_str().ok_or("网关容器缺少 ID")?;
+        docker(r, &["start".into(), id.into()]).await?;
+    } else {
+        let mount = &g.dir;
+        let args = vec![
             "run".into(),
             "-d".into(),
             "--name".into(),
-            name.into(),
+            GATEWAY.into(),
             "--restart".into(),
             "unless-stopped".into(),
             "--network".into(),
@@ -170,65 +142,38 @@ pub async fn run(
             "--label".into(),
             format!("{OWNER}={}", r.owner),
             "--label".into(),
-            format!("io.phyxi.role={role}"),
+            "io.phyxi.role=gateway".into(),
             "--log-opt".into(),
             "max-size=10m".into(),
             "--log-opt".into(),
             "max-file=3".into(),
             "-v".into(),
             format!("{}:{}", mount.display(), mount.display()),
+            "--entrypoint".into(),
+            "nginx".into(),
+            gateway_image,
+            "-p".into(),
+            g.dir.display().to_string(),
+            "-c".into(),
+            config.display().to_string(),
+            "-g".into(),
+            "daemon off;".into(),
         ];
-        if role == "access" {
-            args.extend([
-                "-v".into(),
-                format!(
-                    "{}:/run/phyxi/access.token:ro",
-                    r.data.join("service-secrets/access.token").display()
-                ),
-                "-e".into(),
-                format!("PHYXI_ACCESS_DATA={}", mount.display()),
-                "-e".into(),
-                "PHYXI_ACCESS_ADMIN_FILE=/run/phyxi/access.token".into(),
-                "-e".into(),
-                "PHYXI_ACCESS_BIND=127.0.0.1:8766".into(),
-                image.clone(),
-                "--access".into(),
-            ]);
-        } else {
-            args.extend([
-                "--entrypoint".into(),
-                "nginx".into(),
-                gateway_image.clone(),
-                "-p".into(),
-                g.dir.display().to_string(),
-                "-c".into(),
-                config.display().to_string(),
-                "-g".into(),
-                "daemon off;".into(),
-            ]);
-        }
         docker(r, &args).await?;
     }
     for _ in 0..30 {
-        let mut ready = true;
-        for port in [8766, 18765] {
-            let mut c = Command::new("curl");
-            c.args([
-                "--noproxy",
-                "*",
-                "--fail",
-                "--silent",
-                "--max-time",
-                "1",
-                &format!("http://127.0.0.1:{port}/health"),
-            ]);
-            ready &= execute(c, None, 2).await.is_ok();
-        }
-        if ready
-            && inspect(r, ACCESS)
-                .await?
-                .is_some_and(|v| v["State"]["Running"] == true)
-            && inspect(r, GATEWAY)
+        let mut probe = Command::new("curl");
+        probe.args([
+            "--noproxy",
+            "*",
+            "--fail",
+            "--silent",
+            "--max-time",
+            "1",
+            "http://127.0.0.1:18765/health",
+        ]);
+        if execute(probe, None, 2).await.is_ok()
+            && inspect(r)
                 .await?
                 .is_some_and(|v| v["State"]["Running"] == true)
         {
@@ -253,7 +198,7 @@ pub async fn management(
     if !enabled() {
         return Err("此入口仅用于单控制台安装模式".into());
     }
-    if inspect(r, GATEWAY)
+    if inspect(r)
         .await?
         .is_none_or(|v| v["State"]["Running"] != true)
     {
@@ -375,23 +320,4 @@ pub async fn management(
         }
     }
     result
-}
-
-pub async fn logs(r: &Runtime, component: &str) -> Result<String, String> {
-    if !enabled() {
-        return Err("当前安装不由控制台管理接入组件".into());
-    }
-    let name = match component {
-        "access" => ACCESS,
-        "gateway" => GATEWAY,
-        _ => return Err("未知接入组件".into()),
-    };
-    if inspect(r, name).await?.is_none() {
-        return Err("该组件尚未部署".into());
-    }
-    docker(
-        r,
-        &["logs".into(), "--tail".into(), "100".into(), name.into()],
-    )
-    .await
 }

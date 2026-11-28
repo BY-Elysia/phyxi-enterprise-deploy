@@ -15,6 +15,10 @@ use tokio::{
 #[serde(default, deny_unknown_fields)]
 pub struct GatewayConfig {
     pub domain: String,
+    pub connections_per_ip: u16,
+    pub worker_connections: u32,
+    pub read_timeout_seconds: u32,
+    pub request_body_mib: u32,
     pub workspace_scope: String,
     pub bind_ip: String,
     pub port: u16,
@@ -27,6 +31,10 @@ pub struct GatewayConfig {
 impl Default for GatewayConfig {
     fn default() -> Self {
         Self {
+            connections_per_ip: 0,
+            worker_connections: 4096,
+            read_timeout_seconds: 3600,
+            request_body_mib: 64,
             domain: "localhost".into(),
             workspace_scope: String::new(),
             bind_ip: "127.0.0.1".into(),
@@ -41,13 +49,20 @@ impl Default for GatewayConfig {
 }
 impl GatewayConfig {
     pub fn validate(&self) -> Result<(), String> {
+        if self.worker_connections == 0
+            || self.read_timeout_seconds == 0
+            || self.read_timeout_seconds > 2147483
+            || self.request_body_mib > 2047
+        {
+            return Err("请检查连接容量、空闲超时和请求体上限".into());
+        }
         if self.workspace_scope.len() > 100
             || !self
                 .workspace_scope
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
         {
-            return Err("工作区入口标识无效".into());
+            return Err("模型 API 入口标识无效".into());
         }
         if self.domain.is_empty()
             || self.domain.len() > 253
@@ -61,7 +76,7 @@ impl GatewayConfig {
         self.bind_ip
             .parse::<std::net::Ipv4Addr>()
             .map_err(|_| "监听地址必须是 IPv4")?;
-        if crate::services::enabled() && [8443, 8765, 8766, 18765].contains(&self.port) {
+        if crate::services::enabled() && [8443, 8765, 18765].contains(&self.port) {
             return Err("业务端口与控制台或接入组件保留端口冲突".into());
         }
         if self.port < 1024 {
@@ -103,7 +118,7 @@ impl GatewayConfig {
 struct Live {
     child: Child,
     config: GatewayConfig,
-    model: Config,
+    model: Option<Config>,
 }
 #[derive(Clone)]
 pub struct Gateway {
@@ -135,15 +150,15 @@ impl Gateway {
         let p = l.as_mut().ok_or("网关未启动")?;
         if p.child.try_wait().map_err(|e| e.to_string())?.is_some()
             || &p.config != c
-            || &p.model != m
+            || p.model.as_ref() != Some(m)
         {
             return Err("网关配置与当前模型不匹配，请重新启动网关".into());
         }
         Ok(())
     }
-    pub fn token(&self) -> Result<String, String> {
+    pub fn verification_token(&self) -> Result<String, String> {
         fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        crate::private_file(&self.dir.join("client.token")).map_err(|e| e.to_string())
+        crate::private_file(&self.dir.join("verification.token")).map_err(|e| e.to_string())
     }
     pub fn cert(&self) -> PathBuf {
         self.dir.join("server.pem")
@@ -209,6 +224,31 @@ impl Gateway {
         }
         Ok(())
     }
+    pub async fn prepare_start_certificates(&self, c: &GatewayConfig) -> Result<(), String> {
+        if c.tls_mode == "self_signed" {
+            let saved = fs::read(self.dir.join("certificate-config.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<GatewayConfig>(&bytes).ok());
+            if saved.is_some_and(|old| old.tls_mode == c.tls_mode && old.domain == c.domain) {
+                let material = GatewayConfig {
+                    tls_mode: "enterprise".into(),
+                    cert_file: self.cert().display().to_string(),
+                    key_file: self.dir.join("server.key").display().to_string(),
+                    ca_file: self.dir.join("ca.pem").display().to_string(),
+                    ..c.clone()
+                };
+                if self.validate_certificates(&material).await.is_ok() {
+                    fs::write(
+                        self.dir.join("certificate-config.json"),
+                        serde_json::to_vec(c).map_err(|e| e.to_string())?,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    return Ok(());
+                }
+            }
+        }
+        self.certificates(c).await
+    }
     pub async fn certificates(&self, c: &GatewayConfig) -> Result<(), String> {
         c.validate()?;
         if self.running().await? {
@@ -258,12 +298,17 @@ impl Gateway {
             serde_json::to_vec(c).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        self.token()?;
+        self.verification_token()?;
         Ok(())
     }
-    pub fn render(&self, c: &GatewayConfig, m: &Config, token: &str) -> Result<String, String> {
+    pub fn render(
+        &self,
+        c: &GatewayConfig,
+        m: Option<&Config>,
+        token: &str,
+    ) -> Result<String, String> {
         c.validate()?;
-        if c.port == m.port {
+        if m.is_some_and(|m| c.port == m.port) {
             return Err("网关端口和模型端口不能相同".into());
         }
         if !token.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
@@ -276,7 +321,12 @@ impl Gateway {
             }
             Ok(format!("\"{s}\""))
         };
-        let loopback_listener = if c.bind_ip != "127.0.0.1" && c.bind_ip != "0.0.0.0" {
+        let bind = if std::env::var("PHYXI_GATEWAY_BRIDGE").as_deref() == Ok("1") {
+            "0.0.0.0"
+        } else {
+            c.bind_ip.as_str()
+        };
+        let loopback_listener = if bind != "127.0.0.1" && bind != "0.0.0.0" {
             format!("listen 127.0.0.1:{} ssl;", c.port)
         } else {
             String::new()
@@ -287,17 +337,64 @@ impl Gateway {
             .map(|v| format!("allow {v};"))
             .collect::<Vec<_>>()
             .join("\n");
-        let mut rendered = format!(
-            r#"worker_processes 1;
+        let per_ip = if c.connections_per_ip == 0 {
+            String::new()
+        } else {
+            format!(
+                "limit_conn clients {};\n   limit_conn_status 429;",
+                c.connections_per_ip
+            )
+        };
+        let zone = if per_ip.is_empty() {
+            ""
+        } else {
+            "limit_conn_zone $binary_remote_addr zone=clients:1m;"
+        };
+        let (connections, timeout, body) = (
+            c.worker_connections,
+            c.read_timeout_seconds,
+            c.request_body_mib,
+        );
+        let mut http_auth = "access_log off;".to_string();
+        let mut verification_routes = String::new();
+        if let Some(model) = m {
+            http_auth.push_str(&format!(
+                r#"
+ map $http_authorization $client_allowed {{ default 0; "Bearer {token}" 1; }}"#
+            ));
+            let (upstream, upstream_port) = model.model_endpoint();
+            verification_routes.push_str(&format!(
+                r#"  location ~ ^/_verify/v1/(models|chat/completions)$ {{
+   if ($client_allowed = 0) {{ return 401; }}
+   rewrite ^/_verify(/v1/.*)$ $1 break;
+   {per_ip}
+   proxy_pass http://{upstream}:{upstream_port};
+   proxy_set_header Authorization "";
+   proxy_http_version 1.1;
+   proxy_set_header Connection "";
+   proxy_buffering off;
+   proxy_read_timeout {timeout}s;
+   proxy_send_timeout {timeout}s;
+   send_timeout {timeout}s;
+  }}
+"#
+            ));
+        }
+        let workspace_routes = if c.workspace_scope.is_empty() {
+            String::new()
+        } else {
+            crate::workspace_provider::nginx(&self.dir, c, &per_ip)?
+        };
+        Ok(format!(
+            r#"worker_processes auto;
 pid {};
 error_log {} warn;
-events {{ worker_connections 128; }}
+events {{ worker_connections {connections}; }}
 http {{
- access_log off;
+ {http_auth}
  client_body_temp_path {};
  proxy_temp_path {};
- map $http_authorization $client_allowed {{ default 0; "Bearer {token}" 1; }}
- limit_conn_zone $binary_remote_addr zone=clients:1m;
+ {zone}
  server {{
   listen {}:{} ssl;
   {loopback_listener}
@@ -308,18 +405,9 @@ http {{
   allow 127.0.0.1;
   {allows}
   deny all;
-  client_max_body_size 8m;
-  location ~ ^/v1/(models|chat/completions)$ {{
-   if ($client_allowed = 0) {{ return 401; }}
-   limit_conn clients 4;
-   limit_conn_status 429;
-   proxy_pass http://127.0.0.1:{};
-   proxy_set_header Authorization "";
-   proxy_http_version 1.1;
-   proxy_set_header Connection "";
-   proxy_buffering off;
-   proxy_read_timeout 120s;
-  }}
+  client_max_body_size {body}m;
+{verification_routes}
+{workspace_routes}
   location / {{ return 404; }}
  }}
 }}
@@ -328,45 +416,14 @@ http {{
             quote(self.dir.join("error.log"))?,
             quote(self.dir.join("body"))?,
             quote(self.dir.join("proxy"))?,
-            c.bind_ip,
+            bind,
             c.port,
             c.domain,
             quote(self.cert())?,
             quote(self.dir.join("server.key"))?,
-            m.port
-        );
-        if std::env::var("PHYXI_MODEL_NETWORK").is_ok() {
-            rendered = rendered.replace(
-                &format!("proxy_pass http://127.0.0.1:{};", m.port),
-                "proxy_pass http://phyxi-console-model:8000;",
-            );
-        }
-        if crate::access::configured() {
-            if c.workspace_scope.is_empty() {
-                return Err("独立鉴权模式要求使用具名网关对象".into());
-            }
-            let endpoint = std::env::var("PHYXI_ACCESS_URL").map_err(|_| "鉴权地址缺失")?;
-            if !endpoint.starts_with("http://")
-                || endpoint[7..].contains(['/', '?', '#', '@', '\n', '\r'])
-            {
-                return Err("鉴权服务地址无效".into());
-            }
-            rendered=rendered.replace(&format!(" map $http_authorization $client_allowed {{ default 0; \"Bearer {token}\" 1; }}"),"");
-            rendered=rendered.replace("   if ($client_allowed = 0) { return 401; }", "   auth_request /_phyxi_auth;\n   auth_request_set $workspace_id $upstream_http_x_phyxi_workspace;");
-            rendered=rendered.replace("  location ~ ^/v1/",&format!("  location = /_phyxi_auth {{ internal; proxy_connect_timeout 1s; proxy_read_timeout 2s; proxy_send_timeout 2s; proxy_next_upstream off; proxy_pass {endpoint}/check; proxy_pass_request_body off; proxy_set_header Content-Length \"\"; proxy_set_header Authorization $http_authorization; proxy_set_header X-Phyxi-Gateway {}; }}\n  location ~ ^/v1/",c.workspace_scope));
-            rendered=rendered.replace(" access_log off;",r#" map $uri $audit_route { default other; /v1/models models; /v1/chat/completions chat; }
- log_format phyxi escape=json '{"type":"request","workspace_id":"$workspace_id","request_id":"$request_id","time":"$time_iso8601","route":"$audit_route","status":$status,"duration":$request_time}';
- access_log /dev/stdout phyxi;"#);
-        }
-        if std::env::var("PHYXI_GATEWAY_BRIDGE").as_deref() == Ok("1") {
-            rendered = rendered.replace(
-                &format!("listen {}:{} ssl;", c.bind_ip, c.port),
-                &format!("listen 0.0.0.0:{} ssl;", c.port),
-            );
-        }
-        Ok(rendered)
+        ))
     }
-    pub async fn start(&self, c: &GatewayConfig, m: &Config) -> Result<(), String> {
+    pub async fn start(&self, c: &GatewayConfig, m: Option<&Config>) -> Result<(), String> {
         if self.running().await? {
             return Err("网关已运行，请先停止".into());
         }
@@ -386,7 +443,7 @@ http {{
             "-noout".into(),
         ])
         .await?;
-        let text = self.render(c, m, &self.token()?)?;
+        let text = self.render(c, m, &self.verification_token()?)?;
         if crate::gateway_container::name().is_some() {
             return crate::gateway_container::start(self, c, m, &text).await;
         }
@@ -421,7 +478,7 @@ http {{
         *self.live.lock().await = Some(Live {
             child,
             config: c.clone(),
-            model: m.clone(),
+            model: m.cloned(),
         });
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         if !self.running().await? {
@@ -429,7 +486,7 @@ http {{
         }
         Ok(())
     }
-    pub async fn apply_config(&self, c: &GatewayConfig, m: &Config) -> Result<(), String> {
+    pub async fn apply_config(&self, c: &GatewayConfig, m: Option<&Config>) -> Result<(), String> {
         if crate::gateway_container::name().is_none() {
             return Err("在线应用仅支持独立 Nginx 容器；原生测试请停止后重新启动网关".into());
         }
@@ -468,7 +525,7 @@ http {{
             candidate.ca_file = directory.join("ca.pem").display().to_string();
             self.validate_certificates(&candidate).await?;
             let text = self
-                .render(c, m, &self.token()?)?
+                .render(c, m, &self.verification_token()?)?
                 .replace(
                     &format!("ssl_certificate \"{}\";", self.cert().display()),
                     &format!("ssl_certificate \"{}\";", candidate.cert_file),
@@ -515,20 +572,17 @@ http {{
         let dir = self.dir.join("client-export");
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         fs::copy(self.dir.join("ca.pem"), dir.join("company-ca.pem")).map_err(|e| e.to_string())?;
-        if crate::access::configured() {
-            if dir.join("workstation.token").exists() {
-                fs::remove_file(dir.join("workstation.token")).map_err(|e| e.to_string())?;
-            }
-        } else {
-            fs::write(dir.join("workstation.token"), self.token()?).map_err(|e| e.to_string())?;
+        match fs::remove_file(dir.join("workstation.token")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => (),
         }
-        fs::write(dir.join("endpoint.json"),serde_json::to_vec_pretty(&serde_json::json!({"base_url":format!("https://{}:{}/v1",c.domain,c.port),"model":m.model_name,"provider":"phyxi-enterprise"})).unwrap()).map_err(|e|e.to_string())?;
+        fs::write(dir.join("endpoint.json"),serde_json::to_vec_pretty(&serde_json::json!({"base_url":format!("https://{}:{}/workspace/v1",c.domain,c.port),"model":m.model_name,"provider":"phyxi-enterprise"})).unwrap()).map_err(|e|e.to_string())?;
         let inputs = if m.verify_images {
             vec!["text", "image"]
         } else {
             vec!["text"]
         };
-        let opencode = serde_json::json!({"providers":{"phyxi-enterprise":{"name":"PhyXi enterprise gateway","package":"@opencode/ai/providers/openai-compatible","settings":{"baseURL":format!("https://{}:{}/v1",c.domain,c.port),"apiKey":"{env:PHYXI_GATEWAY_TOKEN}"},"models":{(m.model_name.clone()):{"modelID":m.model_name,"name":m.model_name,"capabilities":{"tools":m.verify_tools,"input":inputs,"output":["text"]}}}}}});
+        let opencode = serde_json::json!({"providers":{"phyxi-enterprise":{"name":"PhyXi enterprise gateway","package":"@opencode/ai/providers/openai-compatible","settings":{"baseURL":format!("https://{}:{}/workspace/v1",c.domain,c.port),"apiKey":"{env:PHYXI_API_KEY}"},"models":{(m.model_name.clone()):{"modelID":m.model_name,"name":m.model_name,"capabilities":{"tools":m.verify_tools,"input":inputs,"output":["text"]}}}}}});
         fs::write(
             dir.join("opencode-2.2.json"),
             serde_json::to_vec_pretty(&opencode).map_err(|e| e.to_string())?,
@@ -539,13 +593,6 @@ http {{
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
                 .map_err(|e| e.to_string())?;
-            if !crate::access::configured() {
-                fs::set_permissions(
-                    dir.join("workstation.token"),
-                    fs::Permissions::from_mode(0o600),
-                )
-                .map_err(|e| e.to_string())?;
-            }
         }
         Ok(dir)
     }
@@ -553,6 +600,23 @@ http {{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gateway_capacity_is_configurable() {
+        let gateway = Gateway::new(&std::env::temp_dir());
+        let model = crate::config::fixture();
+        let mut config = GatewayConfig::default();
+        let text = gateway.render(&config, Some(&model), "abc").unwrap();
+        assert!(!text.contains("limit_conn clients"));
+        config.connections_per_ip = 50;
+        config.request_body_mib = 0;
+        config.read_timeout_seconds = 86400;
+        let text = gateway.render(&config, Some(&model), "abc").unwrap();
+        assert!(
+            text.contains("limit_conn clients 50;")
+                && text.contains("proxy_read_timeout 86400s;")
+                && text.contains("client_max_body_size 0m;")
+        );
+    }
     #[test]
     fn rejects_injection_and_public_test_tls() {
         let c = GatewayConfig {
@@ -571,7 +635,7 @@ mod tests {
         let g = Gateway::new(Path::new("/tmp/phyxi"));
         let c = GatewayConfig::default();
         let m = crate::config::fixture();
-        let s = g.render(&c, &m, "abcd-1234").unwrap();
+        let s = g.render(&c, Some(&m), "abcd-1234").unwrap();
         assert!(s.contains("deny all;"));
         assert!(s.contains("return 401"));
         assert!(s.contains("proxy_buffering off;"));

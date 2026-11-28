@@ -32,11 +32,8 @@ impl Generation {
                 return Err(format!("生成预设 {key} 超出范围"));
             }
         }
-        if self
-            .max_tokens
-            .is_some_and(|n| !(1..=1_048_576).contains(&n))
-        {
-            return Err("生成预设 max_tokens 需为 1–1048576 的整数".into());
+        if self.max_tokens == Some(0) {
+            return Err("生成预设 max_tokens 须为正整数".into());
         }
         if self.stop.as_ref().is_some_and(|s| {
             s.len() > 4

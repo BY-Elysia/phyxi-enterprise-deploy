@@ -229,6 +229,9 @@ with tempfile.TemporaryDirectory(prefix='physpace-model-catalog-') as td:
                     form=page.locator('#record-form')
                     form.locator('[name=mode]').select_option('native')
                     assert form.locator('[name=native_binary]').is_visible()
+                    devices=form.locator('[name=gpu_uuids]')
+                    assert devices.get_attribute('placeholder')=='留空由 vLLM 选择设备'
+                    assert devices.input_value()=='' and devices.get_attribute('required') is None
                     form.locator('[name=mode]').select_option('external')
                     assert not form.locator('[name=image]').is_visible()
                     form.locator('[name=port]').fill(str(server.server_port))

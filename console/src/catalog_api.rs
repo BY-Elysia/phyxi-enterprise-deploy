@@ -26,7 +26,7 @@ pub(crate) async fn catalog_put(
     Json(mut record): Json<catalog::Record>,
 ) -> Result<Json<Value>> {
     if kind == "workspaces" && id.starts_with("system-") {
-        return Err("system- 前缀用于系统内部工作区".to_string().into());
+        return Err("system- 前缀用于系统内部 API 项目".to_string().into());
     }
     let mut registered_path = None;
     if kind == "models" {
@@ -133,7 +133,20 @@ pub(crate) async fn catalog_put(
     if let Some(path) = registered_path {
         cat.register_model_path(&id, path);
     }
-    cat.save(&a.store)?;
+    let initial = if kind == "workspaces"
+        && cat.get(&kind, &id)?.data["deployment"]
+            .as_str()
+            .is_some_and(|d| !d.is_empty())
+    {
+        crate::workspace_release::draft(&cat, &id).ok()
+    } else {
+        None
+    };
+    if let Some(c) = initial {
+        a.store.save_catalog_with_release(&cat, &id, &c)?;
+    } else {
+        cat.save(&a.store)?;
+    }
     Ok(Json(json!({"saved":true,"record":cat.get(&kind,&id)?})))
 }
 pub(crate) async fn local_model_paths(
@@ -169,8 +182,10 @@ pub(crate) async fn catalog_delete(
         .clone()
         .try_write_owned()
         .map_err(|_| Error(StatusCode::CONFLICT, "任务执行中，请稍后删除配置".into()))?;
-    if kind == "workspaces" && access::configured() {
-        return Err("工作区请停用并撤销密钥，保留审计记录；不直接删除"
+    if kind == "workspaces"
+        && (services::enabled() || std::env::var("PHYXI_GATEWAY_BRIDGE").as_deref() == Ok("1"))
+    {
+        return Err("项目请停用并撤销密钥，保留审计记录；不直接删除"
             .to_string()
             .into());
     }
@@ -185,8 +200,15 @@ pub(crate) async fn catalog_delete(
     }
     let _catalog = a.catalog_gate.lock().await;
     let mut cat = catalog::Catalog::load(&a.store)?;
+    if a.store.published_reference(&kind, &id)? {
+        return Err("已有 API 项目发布的版本引用此配置".to_owned().into());
+    }
     cat.delete(&kind, &id)?;
-    cat.save(&a.store)?;
+    if kind == "workspaces" {
+        a.store.delete_workspace(&cat, &id)?;
+    } else {
+        cat.save(&a.store)?;
+    }
     Ok(Json(json!({"deleted":true})))
 }
 pub(crate) async fn deployment_preview(
@@ -204,9 +226,8 @@ pub(crate) async fn image_status(
 ) -> Result<Json<Value>> {
     let cat = catalog::Catalog::load(&a.store)?;
     let i: catalog::Image = cat.data("images", &id)?;
-    catalog::image_valid(&i.reference)?;
     let effective = crate::image_sources::load(&a.runtime.data)?.resolve(&i.reference)?;
-    match a.runtime.local_image(&i.reference).await {
+    match a.runtime.inspect_local_image(&effective).await {
         Ok(v) => Ok(Json(
             json!({"available":true,"id":v["Id"],"architecture":v["Architecture"],"size_bytes":v["Size"],"reference":i.reference,"effective_reference":effective}),
         )),
@@ -271,7 +292,7 @@ pub(crate) async fn resolve_action(
             }
             if action == "verify" {
                 require_deployment_job(a, id).await?;
-                if a.gateway.running().await? {
+                if tasks::model_gateway(&a.gateway, &a.store).await? {
                     return Err("请通过正在运行的网关执行验收，或先停止网关"
                         .to_string()
                         .into());
@@ -286,10 +307,18 @@ pub(crate) async fn resolve_action(
             {
                 return Err("模型端口与控制台冲突".to_string().into());
             }
-            if crate::services::enabled() && [8443, 8766, 18765].contains(&c.port) {
+            if crate::services::enabled() && [8443, 18765].contains(&c.port) {
                 return Err("模型端口与接入组件保留端口冲突".to_string().into());
             }
             c
+        }
+        ("deployments", "restore") => {
+            let recovery = a.store.setting(&format!("restore:{id}"))?;
+            if recovery["composition"]["id"] != *id {
+                return Err("此部署没有可恢复的版本".to_string().into());
+            }
+            snapshot = recovery["composition"].clone();
+            serde_json::from_value(recovery["model"].clone()).map_err(|e| e.to_string())?
         }
         ("deployments", "stop") => {
             let job = require_deployment_job(a, id).await?;
@@ -301,13 +330,12 @@ pub(crate) async fn resolve_action(
             | "gateway_apply" | "gateway_stop" | "verify" | "publish",
         ) => {
             let profile: catalog::Gateway = cat.data(kind, id)?;
+            snapshot["data"] = serde_json::to_value(&profile).map_err(|e| e.to_string())?;
             g = profile.config;
             if matches!(action, "gateway_start" | "gateway_apply" | "certificate") {
                 g.validate()?;
             }
-            if access::configured() {
-                g.workspace_scope = id.clone();
-            }
+            g.workspace_scope = id.clone();
             if action == "management_start" || action == "management_stop" {
                 Config::default()
             } else if action == "certificate" {
@@ -318,6 +346,13 @@ pub(crate) async fn resolve_action(
             } else if action == "gateway_stop" {
                 if a.store.setting("active_gateway")?["id"] != *id {
                     return Err("所选网关不是当前运行网关".to_string().into());
+                }
+                Config::default()
+            } else if profile.deployment.is_empty()
+                && matches!(action, "gateway_start" | "gateway_apply")
+            {
+                if action == "gateway_apply" && a.store.setting("active_gateway")?["id"] != *id {
+                    return Err("所选网关未运行".to_string().into());
                 }
                 Config::default()
             } else {
@@ -415,8 +450,18 @@ pub(crate) async fn deployment_comparison(
     let cat = catalog::Catalog::load(&a.store)?;
     cat.get("deployments", &id)?;
     let status = a.runtime.status().await?;
+    let mut health = Value::Null;
     let active = match deployment_job(&a, &status, &id)? {
-        Some(job) => serde_json::to_value(a.store.job_config(&job)?).map_err(|e| e.to_string())?,
+        Some(job) => {
+            let c = a.store.job_config(&job)?;
+            if status["state"] == "running" {
+                health = match crate::native_inference::model_health(&c).await {
+                    Ok(()) => json!({"available":true}),
+                    Err(e) => json!({"available":false,"detail":e}),
+                };
+            }
+            serde_json::to_value(c).map_err(|e| e.to_string())?
+        }
         None => Value::Null,
     };
     let mut problem = None;
@@ -439,6 +484,6 @@ pub(crate) async fn deployment_comparison(
         vec![]
     };
     Ok(Json(
-        json!({"draft":draft,"running":active,"changes":changes,"preparation_error":problem,"runtime_state":status["state"],"composition":cat.snapshot("deployments",&id)?}),
+        json!({"draft":draft,"running":active,"changes":changes,"preparation_error":problem,"can_restore":!a.store.setting(&format!("restore:{id}"))?.is_null() && status["state"]=="absent","runtime_state":status["state"],"health":health,"composition":cat.snapshot("deployments",&id)?}),
     ))
 }

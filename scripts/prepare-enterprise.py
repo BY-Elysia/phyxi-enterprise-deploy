@@ -5,7 +5,6 @@ import getpass
 import os
 from pathlib import Path
 import re
-import secrets
 import subprocess
 p=argparse.ArgumentParser()
 p.add_argument('--data-dir',type=Path,required=True)
@@ -22,7 +21,6 @@ if a.local_test and a.domain!='localhost':p.error('Local test uses localhost onl
 password=a.password_file.read_text().rstrip('\r\n') if a.password_file else getpass.getpass('管理员密码（至少 12 字节）: ')
 if not a.password_file and password!=getpass.getpass('再次输入: '):p.error('Passwords differ')
 root.mkdir(parents=True,mode=0o700,exist_ok=True);root.chmod(0o700);g.mkdir(mode=0o700,exist_ok=True)
-for name in ('service-secrets','access'):(root/name).mkdir(mode=0o700,exist_ok=True)
 def private(path,text):
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     with os.fdopen(fd,'w') as f:f.write(text)
@@ -38,7 +36,6 @@ else:
 (g/'admin.key').chmod(0o600)
 env=os.environ.copy();env['PHYXI_STATE_DIR']=str(root)
 subprocess.run([str(a.binary.resolve()),'--set-admin'],input=password,text=True,env=env,check=True)
-private(root/'service-secrets/access.token',secrets.token_hex(32))
 (g/'management.conf').write_text(f'''server {{
  listen 8443 ssl;
  server_name {a.domain};

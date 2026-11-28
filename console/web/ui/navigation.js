@@ -9,7 +9,8 @@ const groups = {
 
 export function Navigation({ titles, active, paths, onNavigate }) {
   return Object.entries(titles).flatMap(([view, title]) => {
-    const selected = view === active;
+    if (view === "audit" || view === "usage") return [];
+    const selected = view === active || (view === "inference" && active === "usage") || (view === "tasks" && active === "audit");
     const link = h('button', {
       key: view,
       type: 'button',
@@ -19,7 +20,7 @@ export function Navigation({ titles, active, paths, onNavigate }) {
       onClick: () => onNavigate(view),
     },
     h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: paths[view] || paths.tasks })),
-    title);
+    view === "tasks" ? "操作记录" : title);
     return groups[view]
       ? [h('p', { key: groups[view], className: 'nav-label' }, groups[view]), link]
       : [link];

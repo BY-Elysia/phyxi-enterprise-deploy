@@ -2,25 +2,6 @@
 """Protocol fixture for text/SSE/image/tool acceptance and fail-closed results; no model weights."""
 import json,os,pathlib,socket,subprocess,tempfile,time,urllib.request,shutil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-FAKE=r'''#!/usr/bin/env python3
-import sys,json,http.server,pathlib,os
-args=sys.argv; port=int(args[args.index('--port')+1]);model=args[args.index('--alias')+1]
-class Handler(http.server.BaseHTTPRequestHandler):
- def log_message(self,*args):pass
- def send(self,value,mime='application/json'):
-  raw=value.encode() if isinstance(value,str) else json.dumps(value).encode();self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
- def do_GET(self):self.send({'data':[{'id':model}]} if self.path=='/v1/models' else {'status':'ok'})
- def do_POST(self):
-  body=json.loads(self.rfile.read(int(self.headers['Content-Length'])));bad=pathlib.Path(os.environ['PHYXI_BAD_RESPONSE']).exists()
-  if body.get('stream'):return self.send('data: '+json.dumps({'choices':[{'delta':{'content':'hello'}}]})+'\n\ndata: [DONE]\n\n','text/event-stream')
-  msg={'role':'assistant','content':'hello' if not bad else ''}
-  if body.get('tools'):
-   if body.get('tool_choice')=='none':msg['content']='42'
-   else:msg={'role':'assistant','content':None,'tool_calls':[{'id':'call-test','type':'function','function':{'name':'get_test_value','arguments':'{}'}}]}
-  elif isinstance(body['messages'][0]['content'],list):msg['content']='red'
-  self.send({'choices':[{'message':msg,'finish_reason':'stop'}],'usage':{'completion_tokens':1}})
-http.server.HTTPServer(('127.0.0.1',port),Handler).serve_forever()
-'''
 CURL=r'''#!/usr/bin/env python3
 import sys,json,hashlib,os,pathlib,time
 args=sys.argv[1:];urls=[x for x in args if x.startswith(('https://hf-mirror.com/','https://huggingface.co/'))]
@@ -40,7 +21,7 @@ def port():
  with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 def main():
  with tempfile.TemporaryDirectory(prefix='phyxi-contract-') as td:
-  d=pathlib.Path(td);fake=d/'llama-server';fake.write_text(FAKE);fake.chmod(0o755);(d/'dummy.gguf').touch();http_port=port()
+  d=pathlib.Path(td);fake=d/'llama-server';shutil.copyfile(ROOT/"scripts/fixtures/llama_server.py",fake);fake.chmod(0o755);(d/'dummy.gguf').touch();http_port=port()
   docker=d/'docker';docker.write_text('#!/bin/sh\nexit 0\n');docker.chmod(0o755)
   curl=d/'curl';curl.write_text(CURL);curl.chmod(0o755)
   env=os.environ.copy();env.update(PHYXI_REAL_CURL=shutil.which('curl'),PHYXI_BAD_DOWNLOAD=str(d/'bad-download'),PHYXI_STATE_DIR=str(d/'state'),PHYXI_PORT=str(http_port),PHYXI_LLAMA_SERVER=str(fake),PHYXI_BAD_RESPONSE=str(d/'bad'),PATH=str(d)+os.pathsep+env['PATH'])
@@ -82,9 +63,9 @@ def main():
    assert not pathlib.Path(call('/config')['model_path']).exists()
    (d/'bad-download.slow').unlink();assert task('download')['status']=='succeeded'
    (d/'bad-download').touch();download['source']['revision']='b'*40;call('/config','PUT',download);assert task('download')['status']=='failed';assert not pathlib.Path(call('/config')['model_path']).exists()
-   c=call('/config');c.update(engine='llama_cpu',source=None,model_path=str(d/'dummy.gguf'),max_num_seqs=1,max_model_len=512,verify_tools=True,verify_images=True,port=port());call('/config','PUT',c)
+   c=call('/config');c.update(engine='llama_cpu',source=None,model_path=str(d/'dummy.gguf'),max_num_seqs=1,max_model_len=512,verify_code=True,verify_tools=True,verify_images=True,port=port());call('/config','PUT',c)
    assert task('start')['status']=='succeeded';assert task('verify')['status']=='succeeded'
-   r=call('/reports')['verification'];assert r['passed'] and len(r['cases'])==5
+   r=call('/reports')['verification'];assert r['passed'] and len(r['cases'])==6
    (d/'bad').touch();assert task('verify')['status']=='failed';assert call('/reports')['verification']['passed'] is False
    assert call('/reports')['releases'] is None
    assert task('stop')['status']=='succeeded'

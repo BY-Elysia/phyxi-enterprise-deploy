@@ -1,4 +1,4 @@
-ARG HUB_LIBRARY=m.daocloud.io/docker.io/library
+ARG HUB_LIBRARY=docker.io/library
 FROM ${HUB_LIBRARY}/rust:1.91-slim-bookworm AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*

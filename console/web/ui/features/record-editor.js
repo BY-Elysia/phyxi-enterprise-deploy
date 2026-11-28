@@ -28,7 +28,7 @@ export function createRecordEditor({
    input=document.createElement('input');
    input.type=type==='checkbox'?'checkbox':['number','decimal'].includes(type)?'number':'text';
    if(type==='decimal')input.step='0.01';
-   if(type==='number')input.min='1';
+   if(type==='number')input.min=['connections_per_ip','request_body_mib'].includes(key)?'0':'1';
    input.required=!['optional','checkbox'].includes(type);
   }
   input.name=key;
@@ -127,12 +127,13 @@ export function createRecordEditor({
   $('editor-fields').before(recordName.parentElement);
   form.reset();recordName.parentElement.hidden=false;recordName.required=!local;
   recordName.value=r?.name||'';recordName.placeholder=local?'留空时自动命名':'';
-  $('record-name-label').textContent=local?'配置名称（可选）':'配置名称';
+  $('record-name-label').textContent=local?'配置名称（可选）':kind==='workspaces'?'项目名称':'配置名称';
   const save=form.querySelector('button[type=submit]');
   save.disabled=false;
   save.textContent=local?(kind==='models'?(r?'检测并保存':'检测并添加'):'确认使用此镜像'):'保存配置';
-  const newTitle=local?(kind==='models'?'添加已有权重':'添加本机镜像'):'新建'+titles[kind];
-  $('editor-title').textContent=r?'编辑'+titles[kind]:local&&kind==='models'?'模型权重':newTitle;
+  const objectName=(kind==='workspaces'?' ':'')+titles[kind];
+  const newTitle=local?(kind==='models'?'添加已有权重':'添加本机镜像'):'新建'+objectName;
+  $('editor-title').textContent=r?'编辑'+objectName:local&&kind==='models'?'模型权重':newTitle;
   $('editor-error').textContent='';
   $('editor-fields').replaceChildren();$('local-asset-fields').replaceChildren();$('asset-source-mode').replaceChildren();
   $('delete-record').hidden=!r||kind==='workspaces';
@@ -150,6 +151,20 @@ export function createRecordEditor({
    });
    if(kind==='gateways')data={deployment:data.deployment,...data.config};
    for(const field of fields[kind])$('editor-fields').append(editorField(field,data));
+   if(kind==='workspaces'){
+    const {catalog,runtime}=getResources();
+    for(const [key,label] of [['gateway','接入网关'],['deployment','部署实例']]){
+     const field=form.elements[key];field.required=true;
+     field.options[0].textContent='请选择'+label;field.options[0].disabled=true;
+    }
+    const select=form.elements.deployment;
+    for(const opt of select.options){
+     const item=catalog.deployments?.[opt.value];if(!item)continue;
+     const model=item.data.model_name||catalog.models?.[item.data.model]?.data.model_name;
+     const status=item.data.mode==='external'?'外部服务':runtime.composition?.id===opt.value?({running:'运行中',starting:'启动中',exited:'已退出',unconfirmed:'待核实'}[runtime.state]||'状态未知'):runtime.state==='absent'||runtime.composition?.id?'未运行':'状态未知';
+     opt.textContent=[item.name,model,status].filter(Boolean).join(' · ');
+    }
+   }
    if(kind==='models')form.elements.source_repo.required=true;
    addPresetPicker(kind,Boolean(r));groupEditor(kind);
    if(kind==='runtimes'){
@@ -161,15 +176,8 @@ export function createRecordEditor({
     });
    }
    if(kind==='workspaces'){
-    const standalone=r&&detailPage==='generation';
-    const target=standalone?$('editor-fields'):optionalSettings($('editor-fields'),'生成预设');
+    const target=optionalSettings($('editor-fields'),'生成预设');
     addGenerationEditor(data,{target,button});
-    if(r&&['access','generation'].includes(detailPage)){
-     const generation=detailPage==='generation';
-     $('editor-title').textContent=generation?'修改生成预设':'修改接入配置';
-     recordName.parentElement.hidden=generation;
-     for(const child of $('editor-fields').children)child.hidden=generation?child.id!=='generation-editor':child.contains(form.elements.generation_temperature);
-    }
    }
   }
   if(!$('editor').open)$('editor').showModal();
@@ -315,7 +323,8 @@ export function createRecordEditor({
   async function render(){
    const native=mode.value==='native',external=mode.value==='external';
    for(const field of ['model','runtime','gpu_uuids'])f[field].parentElement.hidden=external;
-   const gpuBox=form.querySelector('.gpu-list');if(gpuBox)gpuBox.hidden=external;
+   const gpuBox=form.querySelector('.gpu-list');if(gpuBox)gpuBox.hidden=external||(native&&!f.gpu_uuids.value&&gpuBox.dataset.unavailable==='true');
+   f.gpu_uuids.placeholder=native?'留空由 vLLM 选择设备':'CPU 后端留空';
    f.image.parentElement.hidden=native||external;binary.parentElement.hidden=!native;
    detect.hidden=!external;
    f.model_name.required=external;
@@ -337,9 +346,9 @@ export function createRecordEditor({
  async function loadGpuChoices(){
   const input=$('record-form').elements.gpu_uuids;
   const box=document.createElement('div');box.className='wide gpu-list';input.parentElement.after(box);
-  try{const devices=await api('/gpus');if(!devices.length){box.textContent='此服务器未检测到 NVIDIA GPU；CPU 测试请留空。';return;}
+  try{const devices=await api('/gpus');if(!devices.length)return;
   for(const gpu of devices){const label=document.createElement('label');label.className='gpu';const check=document.createElement('input');check.type='checkbox';check.checked=input.value.split(',').map(v=>v.trim()).includes(gpu.uuid);const text=document.createElement('span');text.textContent=`${gpu.name} · ${gpu.used_mib} / ${gpu.total_mib} MiB`;const detail=document.createElement('small');detail.textContent=gpu.uuid;text.append(detail);check.onchange=()=>{const ids=new Set(input.value.split(',').map(v=>v.trim()).filter(Boolean));if(check.checked)ids.add(gpu.uuid);else ids.delete(gpu.uuid);input.value=[...ids].join(', ');};label.append(check,text);box.append(label);}}
-  catch(e){box.textContent='GPU 检测不可用：'+e.message;}
+  catch(e){box.dataset.unavailable='true';box.hidden=$('record-form').elements.mode.value==='external'||($('record-form').elements.mode.value==='native'&&!input.value);box.textContent='NVIDIA GPU 检测不可用：'+e.message;}
  }
 
  function addPresetPicker(kind,isExisting){
@@ -380,8 +389,8 @@ export function createRecordEditor({
  function groupEditor(kind){
   const advanced={
    models:['source_revision','source_file'],
-   runtimes:['tool_parser','reasoning_parser','verify_tools','verify_images'],
-   gateways:['port','allowed_cidrs'],
+   runtimes:['tool_parser','reasoning_parser','verify_code','verify_tools','verify_images'],
+   gateways:['port','allowed_cidrs','connections_per_ip','read_timeout_seconds','request_body_mib','worker_connections'],
    workspaces:['credential_env'],
   }[kind];
   if(!advanced)return;

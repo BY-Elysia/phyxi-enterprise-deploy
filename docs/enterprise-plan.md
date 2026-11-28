@@ -1,4 +1,4 @@
-> 2026-11-14 初始化流程修订：新安装只启动控制台；Nginx、鉴权和模型通过页面按需部署，企业 HTTPS 与工作区功能保留。具体流程与当前边界见 [单控制台初始化](console-only-install.md)。以下阶段记录中的四容器预启动方式保留为已有安装参考。
+> 本文保留早期设计记录。当前版本的成员密钥由内置模型 API 校验，企业 Compose 的常驻服务为控制台与 Nginx。部署流程见[企业 Compose 部署](docker.md#企业-compose-部署)和[单控制台安装](console-only-install.md)。
 
 # PhyXi 企业部署架构与分阶段开发方案
 

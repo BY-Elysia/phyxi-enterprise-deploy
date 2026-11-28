@@ -133,6 +133,11 @@ if '--query-gpu=uuid,name,memory.total,memory.used' in sys.argv:
         assert call('/api/actions/arbitrary-shell','POST')[0]==404
         (d/'fake.slow').touch()
         status,j=call('/api/actions/pull_image','POST');assert status==202,(status,j)
+        audit=call('/api/audit')[1]
+        assert any(row['action']=='login' and row['status']==200 for row in audit)
+        assert sum(row['job_id']==j['id'] and row['status']==202 for row in audit)==1
+        assert call('/api/jobs/'+j['id'])[1]['id']==j['id']
+
         assert call('/api/image-sources','PUT',sources)[0]==409
         console.terminate();console.wait(timeout=10);console=start_console();login()
         for _ in range(80):

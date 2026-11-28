@@ -13,17 +13,26 @@ use std::{
 use tokio::process::Command;
 pub const NGINX: &str =
     "nginx@sha256:552e7481ca93ffccd046aa658dbbed22caefbc09c66fa7cd247cbb90b8a5c609";
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceMode {
+    Direct,
+    #[serde(alias = "default")]
+    DaoCloud,
+    Enterprise,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Sources {
-    pub mode: String,
+    pub mode: SourceMode,
     pub mirror_prefix: String,
     pub gateway_image: String,
 }
 impl Default for Sources {
     fn default() -> Self {
         Self {
-            mode: "default".into(),
+            mode: SourceMode::Direct,
             mirror_prefix: String::new(),
             gateway_image: NGINX.into(),
         }
@@ -31,10 +40,7 @@ impl Default for Sources {
 }
 impl Sources {
     pub fn validate(&self) -> Result<(), String> {
-        if !["default", "direct", "enterprise"].contains(&self.mode.as_str()) {
-            return Err("未知镜像下载方式".into());
-        }
-        if self.mode == "enterprise" {
+        if self.mode == SourceMode::Enterprise {
             let prefix = &self.mirror_prefix;
             let host = prefix.split('/').next().unwrap_or_default();
             if prefix.is_empty()
@@ -53,7 +59,7 @@ impl Sources {
     pub fn resolve(&self, reference: &str) -> Result<String, String> {
         self.validate()?;
         crate::catalog::image_valid(reference)?;
-        if reference.starts_with("sha256:") || self.mode == "direct" {
+        if reference.starts_with("sha256:") || self.mode == SourceMode::Direct {
             return Ok(reference.into());
         }
         let hub = reference.strip_prefix("docker.io/").unwrap_or(reference);
@@ -67,7 +73,7 @@ impl Sources {
         } else {
             format!("library/{hub}")
         };
-        let prefix = if self.mode == "default" {
+        let prefix = if self.mode == SourceMode::DaoCloud {
             "m.daocloud.io/docker.io"
         } else {
             &self.mirror_prefix
@@ -105,7 +111,7 @@ pub fn save(data: &Path, settings: &Sources) -> Result<(), String> {
 pub fn info(data: &Path) -> Result<Value, String> {
     let c = load(data)?;
     Ok(
-        json!({"default_gateway_image":NGINX,"effective_gateway_image":c.resolve(&c.gateway_image)?,"config":c,"note":"默认使用 DaoCloud 公共镜像服务，用于 Docker Hub 镜像。其他仓库地址原样使用；失败不静默切换其他公共源。"}),
+        json!({"default_gateway_image":NGINX,"effective_gateway_image":c.resolve(&c.gateway_image)?,"config":c,"note":"默认使用镜像原始地址。可为 Docker Hub 选择公共镜像或企业代理。"}),
     )
 }
 pub async fn pull(
@@ -124,7 +130,7 @@ pub async fn pull(
     let mut c = Command::new("docker");
     c.args(["--host", &r.docker_host, "pull", &target]);
     let result = tokio::select! {
-        result = tokio::time::timeout(std::time::Duration::from_secs(4*60*60), async {
+        result = tokio::time::timeout(std::time::Duration::from_secs(crate::limits::positive("PHYXI_IMAGE_PULL_TIMEOUT_SECONDS",14400)?), async {
             let mut manifest=Command::new("docker");
             manifest.args(["--host",&r.docker_host,"manifest","inspect","--verbose",&target]);
             if let Ok(raw)=execute(manifest,None,25).await {
@@ -152,7 +158,7 @@ pub async fn pull(
         store.event(id, &e)?;
         return Err("镜像下载未完成。请在“镜像下载来源”检查网络或改用企业仓库，然后重试；原始错误见任务日志。不会自动切换来源。".into());
     }
-    let image = r.local_image(&target).await?;
+    let image = r.inspect_local_image(&target).await?;
     let key = format!("progress:{id}");
     let mut progress: crate::download_progress::Progress =
         serde_json::from_value(store.setting(&key)?).map_err(|e| e.to_string())?;
@@ -178,7 +184,12 @@ mod tests {
     use super::*;
     #[test]
     fn docker_hub_uses_selected_source_and_other_registries_stay_explicit() {
-        let c = Sources::default();
+        let direct = Sources::default();
+        for image in [NGINX, "team/tool:v1", "docker.io/library/nginx:stable"] {
+            assert_eq!(direct.resolve(image).unwrap(), image);
+        }
+        let c: Sources = serde_json::from_value(json!({"mode":"default"})).unwrap();
+        assert_eq!(serde_json::to_value(&c).unwrap()["mode"], "daocloud");
         assert_eq!(
             c.resolve("nginx:1.28-bookworm").unwrap(),
             "m.daocloud.io/docker.io/library/nginx:1.28-bookworm"
@@ -205,13 +216,8 @@ mod tests {
         }
         let local = format!("sha256:{}", "a".repeat(64));
         assert_eq!(c.resolve(&local).unwrap(), local);
-        let direct = Sources {
-            mode: "direct".into(),
-            ..c.clone()
-        };
-        assert_eq!(direct.resolve(NGINX).unwrap(), NGINX);
         let enterprise = Sources {
-            mode: "enterprise".into(),
+            mode: SourceMode::Enterprise,
             mirror_prefix: "registry.company.example/dockerhub".into(),
             ..c
         };

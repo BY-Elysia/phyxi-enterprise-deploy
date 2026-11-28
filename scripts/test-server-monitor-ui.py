@@ -35,10 +35,10 @@ with tempfile.TemporaryDirectory(prefix='phyxi-server-monitor-') as td:
     smi = bins / 'nvidia-smi'
     smi.write_text("""#!/usr/bin/env python3
 import sys
-if '--query-gpu=uuid,name,memory.total,memory.used,index,utilization.gpu' in sys.argv:
+if any('index,utilization.gpu' in arg for arg in sys.argv):
     for index in range(8):
         utilization = '[N/A]' if index == 4 else index * 10
-        print(f'GPU-00000000-0000-0000-0000-00000000000{index}, NVIDIA H20, 97871, 32000, {index}, {utilization}')
+        print(f'GPU-00000000-0000-0000-0000-00000000000{index}, NVIDIA H20, 97871, 32000, {index}, {utilization}, 65, 115.25, 42')
 elif '--query-gpu=uuid,name,memory.total,memory.used' in sys.argv:
     for index in range(8):
         print(f'GPU-00000000-0000-0000-0000-00000000000{index}, NVIDIA H20, 97871, 32000')
@@ -76,7 +76,23 @@ elif '--query-gpu=uuid,name,memory.total,memory.used' in sys.argv:
             assert len(actual['samples'])>=2,actual
             assert actual['metadata']['interval_seconds']==15
             assert actual['samples'][-1]['unix']>actual['samples'][0]['unix']
+            assert page.request.get(base+'/api/monitor/latest').status==401
+            assert page.request.get(base+'/api/monitor?seconds=3600&after=-1',headers=headers).status==400
+            latest=page.request.get(base+'/api/monitor/latest',headers=headers).json()
+            assert latest['host']['unix'] and len(latest['gpu']['gpus'])==8
+            held=[]
+            page.route('**/api/monitor?seconds=3600',lambda route:held.append(route))
             page.goto(base+'/#environment')
+            page.locator('#inspect[title^="上次采样"]').wait_for()
+            assert '8 张 GPU' in page.locator('#monitor-host-spec').inner_text()
+            for _ in range(30):
+                if held:break
+                page.wait_for_timeout(50)
+            assert held
+            held[0].continue_()
+            page.unroute('**/api/monitor?seconds=3600')
+            with page.expect_request(lambda r:'/api/monitor?seconds=3600&after=' in r.url,timeout=22000):
+                page.wait_for_timeout(1)
             page.wait_for_selector('#monitor-charts .monitor-chart-card')
             assert page.locator('#monitor-charts .monitor-chart-card').count()==4
             assert page.locator('#monitor-metrics').is_visible()
@@ -145,7 +161,7 @@ elif '--query-gpu=uuid,name,memory.total,memory.used' in sys.argv:
             # Deterministic protocol fixture verifies gaps, zero values and stale/error states.
             now=int(time.time())
             mock={'metadata':actual['metadata'],'samples':[{'unix':now-30,'cpu_percent':0,'memory_percent':50,'disk_read_bps':None,'disk_write_bps':None,'network_receive_bps':0,'network_send_bps':0},{'unix':now,'cpu_percent':None,'memory_percent':50,'disk_read_bps':None,'disk_write_bps':None,'network_receive_bps':0,'network_send_bps':0}]}
-            page.route('**/api/monitor',lambda r:r.fulfill(json=mock))
+            page.route('**/api/monitor?seconds=*',lambda r:r.fulfill(json=mock))
             page.locator('#inspect').click()
             page.wait_for_function("() => document.querySelectorAll('.monitor-reading strong')[0].textContent==='—'")
             assert page.locator('.monitor-reading strong').nth(3).inner_text()=='0.00'
@@ -156,7 +172,7 @@ elif '--query-gpu=uuid,name,memory.total,memory.used' in sys.argv:
             assert 'CPU —' in zoom.locator('#monitor-chart-values').inner_text()
             mock['samples'][-1]['cpu_percent']=37
             page.wait_for_function("() => !document.querySelector('#inspect').disabled")
-            with page.expect_response('**/api/monitor'):
+            with page.expect_response('**/api/monitor?seconds=*'):
                 page.evaluate("() => document.querySelector('#inspect').click()")
             page.get_by_text('CPU 37.0%', exact=True).wait_for()
             assert 'CPU 37.0%' in zoom.locator('#monitor-chart-values').inner_text()
@@ -166,14 +182,14 @@ elif '--query-gpu=uuid,name,memory.total,memory.used' in sys.argv:
             mock['samples'][-1]['unix']=now-100
             page.locator('#inspect').click()
             page.wait_for_function("() => document.querySelector('#monitor-freshness').textContent.includes('过期')")
-            page.unroute('**/api/monitor')
-            page.route('**/api/monitor',lambda r:r.fulfill(status=503,json={'error':'fixture unavailable'}))
+            page.unroute('**/api/monitor?seconds=*')
+            page.route('**/api/monitor?seconds=*',lambda r:r.fulfill(status=503,json={'error':'fixture unavailable'}))
             page.locator('#inspect').click()
             page.wait_for_selector('#monitor-error',state='visible')
             page.set_viewport_size({'width':390,'height':844})
             page.wait_for_timeout(300)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            page.unroute('**/api/monitor')
+            page.unroute('**/api/monitor?seconds=*')
             page.locator('#inspect').click()
             page.wait_for_selector('#monitor-error',state='hidden')
             if args.screenshots:page.screenshot(path=str(args.screenshots/'server-monitor-mobile.png'),full_page=True)

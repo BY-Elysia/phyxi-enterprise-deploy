@@ -1,6 +1,6 @@
 # Docker 启动控制台
 
-新安装请使用[首次只安装控制台](console-only-install.md)：首次一个容器，后续从页面部署企业接入组件。以下保留本地兼容模式和已有企业四容器部署的维护说明；三种 Compose 不混用。
+新安装请使用[首次只安装控制台](console-only-install.md)：首次一个容器，后续从页面部署企业接入组件。以下保留本地兼容模式和企业 Compose 部署的维护说明；三种 Compose 不混用。
 
 ## 本地启动与更新
 
@@ -61,19 +61,26 @@ docker compose -f compose.yaml -f deployment/compose.gateway.yaml up -d --build
 
 网关对象增加“上传企业证书”：三个 PEM 文件各最多 64 KiB，校验通过后保存为草稿，私钥仅保存在权限受限目录。保存不自动改变运行网关；独立容器模式可点击“在线应用网关配置”，原生测试使用准备/启动流程。管理员审计在“操作记录”展开查看，最多保存 5000 条、返回最新 200 条，记录账号/动作/状态/时间，以及企业网关覆盖的可信来源 IP。
 
-## P1b/P3：企业四容器模式
+## 企业 Compose 部署
 
-独立部署文件为 `deployment/compose.enterprise.yaml`，不能与旧 host 网络覆盖文件混用。实际运行三个固定服务；部署模型时由控制台创建第四个模型容器。模型不发布宿主机端口。管理入口为 HTTPS 8443，业务入口为 HTTPS 18443；后端其他端口不发布。
+企业部署使用 `deployment/compose.enterprise.yaml`。Compose 启动控制台和 Nginx，部署实例时由平台启动模型容器。管理入口默认使用 HTTPS 8443，业务入口使用 HTTPS 18443，模型端口只在内部网络开放。
 
-在新的状态目录执行 `scripts/prepare-enterprise.py --data-dir /absolute/state --binary /absolute/phyxi-console --domain console.company.example --cert /path/chain.pem --key /path/key.pem --ca /path/ca.pem`，交互设置密码，脚本验证证书并创建权限受限的服务间密钥、网关启动配置和 enterprise.env。随后执行脚本打印的 Compose 命令。已有状态目录拒绝覆盖，需先备份并迁移；不要直接覆盖现有部署。生产服务器须允许内网访问发布端口，并提前准备 Docker/驱动/Toolkit；GPU utility 注入仍需目标机验证。
+在新的状态目录执行 `scripts/prepare-enterprise.py --data-dir /absolute/state --binary /absolute/phyxi-console --domain console.company.example --cert /path/chain.pem --key /path/key.pem --ca /path/ca.pem`，交互设置密码，脚本验证证书并创建网关启动配置和 enterprise.env。随后执行脚本打印的 Compose 命令。已有状态目录拒绝覆盖，需先备份并迁移；不要直接覆盖现有部署。生产服务器须允许内网访问发布端口，并提前准备 Docker/驱动/Toolkit；GPU utility 注入仍需目标机验证。
 
 仅本地联调使用 `--local-test` 生成 7 天 localhost 测试证书，默认仅发布到 127.0.0.1。客户端应信任导出的 admin-ca.pem，不关闭 TLS 校验。不要修改本地测试模式的发布地址来冒充正式企业入口。Mac/Colima 与宿主机需保持时间同步。企业容器模式暂不支持原生 CPU 后端；CPU 小模型验证使用旧原生测试路径。
 
-工作区先“应用接入配置”，再生成 API Key；密钥只展示一次，关闭后只能重置。更换网关会撤销旧密钥，停用也会撤销；启用不会复活旧密钥。服务端只存摘要，鉴权服务串行写入并持久化后确认成功，独占锁防止同一数据库双实例写入。鉴权成功不缓存，Nginx 子请求不带正文，故障在短超时后拒绝新请求。临时验收凭据使用 system- 保留命名空间、短期有效并在请求结束后撤销。
+管理员将团队授权给 API 项目，成员在开发者中心创建个人 API Key。Nginx 将业务请求转给内置模型 API，它校验密钥摘要、成员授权和项目对应的模型，记录调用结果。撤销密钥后，使用该密钥的新请求会被拒绝。
 
-网关请求日志为结构化元数据，写入 Docker 日志（10 MiB × 3 上限），管理页按工作区过滤最近 200 行；不提供长期日志平台。管理审计从可信网关覆盖的来源头读取规范 IP，不信任请求体中的来源信息。控制台、鉴权服务互不共写数据库。独立网关不挂载 Docker socket，模型和鉴权也不挂载。
+网关容器日志按 10 MiB × 3 轮换。管理员在「运行日志 → API 调用」查看请求结果。网关与模型容器均无需挂载 Docker socket。
 
-联调脚本：`python3 scripts/test-access-service.py` 与 `python3 scripts/test-enterprise-containers.py`。后者使用真实四个容器，但模型端是 Python 协议 fixture；它只证明接入、撤销、流式连接、故障和重启边界，不代表 vLLM/SGLang GPU 推理成功。运行时禁止已有同名企业部署或模型容器；结束只清理该脚本创建的部署。
+联调脚本包括 `scripts/test-workspace-provider.py`（HTTPS、成员密钥和模型调用）及 `scripts/test-enterprise-containers.py`（企业 Compose 和协议 fixture）。
+
+## 升级已有安装
+
+先备份状态并保留原部署配置。更新控制台或执行器后，通过实际业务网关验证成员密钥可以调用模型、无效密钥返回 401，再清理旧容器。以下操作保留绑定挂载的数据。
+
+- 企业 Compose 安装使用原项目名、原环境文件和**旧版**清单。先用 `docker compose ... ps -a access` 核对所属项目，再用相同参数执行 `docker compose ... rm -s -f access`，仅移除该项目的旧服务。
+- 控制台托管安装用 `docker inspect phyxi-managed-access` 核对标签 `io.phyxi.console.owner` 与本安装数据目录的 `owner` 文件一致，角色为 `access`，命令为 `--access`，且访问目录绑定为本安装的 `access` 子目录。匹配后用返回的完整容器 ID 执行 `docker stop <ID>` 和 `docker rm <ID>`。容器不存在即可跳过。
 
 ## 重新部署与证书维护
 
@@ -85,14 +92,14 @@ docker compose -f compose.yaml -f deployment/compose.gateway.yaml up -d --build
 
 使用与服务器平台匹配的独立 PhyXi 二进制和 `scripts/backup-console.py`。口令隐藏输入，经 stdin 传入，不写到 argv 或项目文件。备份口令至少 12 字节，须独立保管；丢失无法恢复。格式使用 Argon2id 派生密钥和 XChaCha20-Poly1305 认证加密。
 
-1. 保存企业 Compose 环境文件（包含路径和监听地址，不含登录密码），确认原状态目录绝对路径。停止 console 与 access，避免数据库并发修改。此时新的业务请求会失败，已有推理流可结束；安排维护窗口。
-2. 执行下列备份命令。CLI 同时检查控制台和鉴权数据库锁，以 SQLite backup API 创建一致性副本。成功后重新启动 access、console；不需要重新部署模型。
+1. 保存企业 Compose 环境文件，确认原状态目录的绝对路径。在维护窗口停止 console，新的业务调用会中断。
+2. 执行下列备份命令。CLI 检查数据库锁并以 SQLite backup API 创建一致性副本。备份成功后重新启动 console。
 3. 恢复前先从平台停止所属模型和业务网关，再停止整套企业 Compose；只处理本项目的容器。移走原状态目录保留为回退副本，恢复目标必须不存在，且必须是备份中的原绝对路径。
 4. 执行恢复命令。错误口令、篡改、非白名单文件、路径不符或已有目标目录均拒绝，不覆盖原数据。
 5. 恢复不包含权重、登录会话、请求日志和正在执行的进程；重新准备原路径权重。沿用保存的 Compose 环境文件启动基础服务，重新登录并检查资源，显式部署模型、启动业务网关并验收。
 
 ```bash
-# 先通过企业 Compose 停止 console 和 access
+# 先通过企业 Compose 停止 console
 python3 scripts/backup-console.py backup \
   --data-dir /srv/phyxi/data --file /srv/phyxi-backups/config.phyxi \
   --binary /opt/phyxi-console/phyxi-console
@@ -103,4 +110,4 @@ python3 scripts/backup-console.py restore \
   --binary /opt/phyxi-console/phyxi-console
 ```
 
-备份最大 64 MiB，包含控制台与鉴权数据库、密码哈希、工作区密钥摘要、证书和内部服务凭据。恢复保留历史快照，但清除活动网关标记，Nginx 回到仅管理入口的初始配置，避免使用备份时的业务路由或不存在的证书版本。恢复工作区密钥状态也会回到备份时间点：恢复后在重新开放业务前检查并撤销备份之后已作废的密钥，必要时全部重置。第一版不支持跨路径自动迁移、在线恢复或备份权重。
+备份最大 64 MiB，包含控制台数据库、密码哈希、密钥摘要和证书。旧安装的鉴权数据库及内部凭据也可随原备份恢复。恢复保留历史快照，但清除活动网关标记，Nginx 回到仅管理入口的初始配置，避免使用备份时的业务路由或不存在的证书版本。恢复工作区密钥状态也会回到备份时间点：恢复后在重新开放业务前检查并撤销备份之后已作废的密钥，必要时全部重置。第一版不支持跨路径自动迁移、在线恢复或备份权重。

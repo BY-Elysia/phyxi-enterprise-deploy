@@ -6,6 +6,13 @@ if os.environ.get('PHYXI_DOCKER_CALLS') and pathlib.Path(sys.argv[0]).name=='doc
 if pathlib.Path(sys.argv[0]).name=='nvidia-smi':
  if '--query-gpu=index,uuid,pci.bus_id' in args: print('0, GPU-00000000-0000-0000-0000-000000000001, 00000000:00:01.0')
  if '--query-gpu=uuid,name,memory.total,memory.used' in args: print('GPU-00000000-0000-0000-0000-000000000001, NVIDIA H20, 97871, '+('500' if p.with_suffix('.busy').exists() else '0'))
+ if '--query-compute-apps=gpu_uuid,pid' in args:
+  fixture=p.with_suffix('.gpu-pids')
+  if fixture.exists():
+   for pid in fixture.read_text().split():
+    try:os.kill(int(pid),0)
+    except ProcessLookupError:continue
+    print('GPU-00000000-0000-0000-0000-000000000001, '+pid)
  sys.exit(0)
 assert args[:2]==['--host',os.environ['PHYXI_DOCKER_HOST']];args=args[2:];cmd=args[0]
 if cmd=='ps':
@@ -33,9 +40,10 @@ elif cmd=='run':
   assert args[args.index('--block-size')+1]=='16'
  labels=dict(args[i+1].split('=',1) for i,x in enumerate(args) if x=='--label')
  image=next(x for x in args if '@sha256:' in x or x.startswith('sha256:'))
- p.write_text(json.dumps({'Config':{'Labels':labels,'Image':image},'State':{'Running':True,'Status':'running','StartedAt':'test'}}));print('fake-id')
+ p.write_text(json.dumps({'Id':'fake-id','Config':{'Labels':labels,'Image':image},'State':{'Running':True,'Status':'running','StartedAt':'test'}}));print('fake-id')
 elif cmd=='exec':pass
 elif cmd=='logs':print('model ready stdout');print('model ready stderr',file=sys.stderr)
+elif cmd=='top':print('PID')
 elif cmd=='stop':pass
 elif cmd=='rm':p.unlink()
 else:raise RuntimeError(args)

@@ -15,6 +15,7 @@ pub async fn request(
     body: Option<Value>,
     authorized: bool,
 ) -> Result<(u16, String), String> {
+    let timeout = crate::limits::positive("PHYXI_INFERENCE_CHECK_TIMEOUT_SECONDS", 600)?;
     let id = uuid::Uuid::new_v4().to_string();
     let payload = data.join(format!("request-{id}.json"));
     let auth = data.join(format!("header-{id}"));
@@ -25,13 +26,12 @@ pub async fn request(
         "--noproxy",
         "*",
         "--max-time",
-        "45",
+        &timeout.to_string(),
         "--max-filesize",
         "65536",
         "--write-out",
         "\n%{http_code}",
     ]);
-    let mut temporary_credential = false;
     let url = if let Some((gw, gc)) = g {
         cmd.arg("--cacert")
             .arg(gw.dir.join("ca.pem"))
@@ -44,45 +44,15 @@ pub async fn request(
                 gc.port
             ));
         if authorized {
-            let token = if crate::access::configured() {
-                let (status, _) = crate::access::call(
-                    data,
-                    "system-verification",
-                    Some(json!({"operation":"apply","gateway":gc.workspace_scope})),
-                )
-                .await?;
-                if status != 200 {
-                    return Err("无法创建临时验收凭据".into());
-                }
-                let (status, key) = crate::access::call(
-                    data,
-                    "system-verification",
-                    Some(json!({"operation":"rotate"})),
-                )
-                .await?;
-                if status != 200 {
-                    return Err("无法生成临时验收凭据".into());
-                }
-                temporary_credential = true;
-                key["key"]
-                    .as_str()
-                    .ok_or("临时验收凭据响应无效")?
-                    .to_string()
-            } else {
-                gw.token()?
-            };
+            let token = gw.verification_token()?;
             fs::write(&auth, format!("Authorization: Bearer {}", token))
                 .map_err(|e| e.to_string())?;
             cmd.arg("--header").arg(format!("@{}", auth.display()));
         }
-        format!("https://{}:{}{path}", gc.domain, gc.port)
-    } else if std::env::var("PHYXI_MODEL_NETWORK").is_ok()
-        && c.native_binary.is_empty()
-        && c.engine != crate::config::Engine::LlamaCpu
-    {
-        format!("http://phyxi-console-model:8000{path}")
+        format!("https://{}:{}/_verify{path}", gc.domain, gc.port)
     } else {
-        format!("http://127.0.0.1:{}{path}", c.port)
+        let (host, port) = c.model_endpoint();
+        format!("http://{host}:{port}{path}")
     };
     if let Some(body) = body {
         fs::write(&payload, body.to_string()).map_err(|e| e.to_string())?;
@@ -94,20 +64,9 @@ pub async fn request(
         .arg(format!("@{}", payload.display()));
     }
     cmd.arg(url);
-    let result = execute(cmd, None, 50).await;
+    let result = execute(cmd, None, timeout + 5).await;
     let _ = fs::remove_file(&payload);
     let _ = fs::remove_file(&auth);
-    if temporary_credential {
-        let (status, _) = crate::access::call(
-            data,
-            "system-verification",
-            Some(json!({"operation":"revoke"})),
-        )
-        .await?;
-        if status != 200 {
-            return Err("临时验收凭据撤销未确认，禁止发布".into());
-        }
-    }
     let out = result?;
     let (body, status) = out.rsplit_once('\n').ok_or("HTTP 响应缺少状态码")?;
     Ok((
@@ -173,10 +132,19 @@ pub async fn verify(
         return Err("SSE 流缺少可见内容或结束标记".into());
     }
     cases.push(json!({"name":"SSE 流式生成","passed":true}));
+    if c.verify_code {
+        let (status,s)=request(data,c,g,"/v1/chat/completions",Some(json!({"model":c.model_name,"temperature":0,"messages":[{"role":"user","content":"Fix the off-by-one bug in this Python function: def last(xs): return xs[len(xs)]. Reply with only the corrected return statement using negative indexing."}],"max_tokens":128})),true).await?;
+        let v = parse(status, &s)?;
+        let answer = content(&v)?.split_whitespace().collect::<String>();
+        if answer != "returnxs[-1]" {
+            return Err("代码修复验收失败：未返回期望的负索引语句".into());
+        }
+        cases.push(json!({"name":"代码修复（列表末项）","passed":true}));
+    }
     if c.verify_tools {
-        let messages = json!([{"role":"user","content":"Call get_test_value then report its returned number."}]);
+        let messages = json!([{"role":"user","content":"Find the current test value using the available tools, then report its returned number."}]);
         let tools = json!([{"type":"function","function":{"name":"get_test_value","description":"Returns the test value","parameters":{"type":"object","properties":{},"required":[]}}}]);
-        let(status,s)=request(data,c,g,"/v1/chat/completions",Some(json!({"model":c.model_name,"messages":messages,"tools":tools,"tool_choice":{"type":"function","function":{"name":"get_test_value"}},"max_tokens":256})),true).await?;
+        let(status,s)=request(data,c,g,"/v1/chat/completions",Some(json!({"model":c.model_name,"messages":messages,"tools":tools,"tool_choice":"auto","max_tokens":256})),true).await?;
         let v = parse(status, &s)?;
         let msg = v["choices"][0]["message"].clone();
         let call = &msg["tool_calls"][0];
