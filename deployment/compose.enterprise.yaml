@@ -30,7 +30,7 @@ services:
       driver: json-file
       options: {max-size: 10m, max-file: "3"}
   gateway:
-    image: ${PHYXI_NGINX_IMAGE:-docker.io/library/nginx@sha256:552e7481ca93ffccd046aa658dbbed22caefbc09c66fa7cd247cbb90b8a5c609}
+    image: ${PHYXI_NGINX_IMAGE:-m.daocloud.io/docker.io/library/nginx@sha256:552e7481ca93ffccd046aa658dbbed22caefbc09c66fa7cd247cbb90b8a5c609}
     container_name: phyxi-enterprise-gateway
     restart: unless-stopped
     labels:

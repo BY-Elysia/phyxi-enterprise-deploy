@@ -82,8 +82,8 @@ else:server.serve_forever()
    for _ in range(100):
     try:token=(d/'state/token').read_text();presets=call('/presets');break
     except OSError:time.sleep(.05)
-   sources=call('/image-sources');assert sources['config']['mode']=='direct'
-   assert sources['effective_gateway_image']==sources['default_gateway_image']
+   sources=call('/image-sources');assert sources['config']['mode']=='default'
+   assert sources['effective_gateway_image']=='m.daocloud.io/docker.io/library/'+sources['default_gateway_image']
    enterprise={'mode':'enterprise','mirror_prefix':'registry.company.example/dockerhub','gateway_image':'nginx:1.28-bookworm'}
    assert call('/image-sources','PUT',enterprise)['effective_gateway_image']=='registry.company.example/dockerhub/library/nginx:1.28-bookworm'
    assert json.loads((d/'state/image-sources.json').read_text())==enterprise
@@ -100,7 +100,7 @@ else:server.serve_forever()
 
    remote={'model_name':'Qwen3-0.6B','model_path':'/unused','source':{'repo':'https://huggingface.co/Qwen/Qwen3-0.6B','revision':'main','file':''}}
    saved=put('models','remote',remote)['record'];assert saved['data']['source']['revision']=='1'*40
-   assert saved['data']['source']['endpoint']=='https://huggingface.co'
+   assert saved['data']['source']['endpoint']=='https://hf-mirror.com'
    assert not (d/'state/models').exists(),'saving a preset must not download weights'
    assert call('/models/remote/status')['ready'] is False
    remote['source']['repo']='https://127.0.0.1/private';put('models','bad',remote,status=400)
@@ -114,7 +114,7 @@ else:server.serve_forever()
    pulled=task('pull_image','images','v');assert pulled['progress']['layers']=={'abcdef123456':'已就绪'},pulled['progress'];assert 'pending' not in pulled['progress'];assert pulled['progress']['percent'] is None,pulled['progress'];assert pulled['progress']['bytes_ready']==pulled['progress']['bytes_total']==1000000,pulled['progress'];assert 'escape_state' not in pulled['progress'];assert 'expected_bytes' not in pulled['progress']
    assert call('/images/v/status')['available']
    assert commands()[-1]  # inspect executed after pull
-   assert any(cmd==['pull',vllm['reference']] for cmd in commands())
+   assert any(cmd==['pull','m.daocloud.io/docker.io/'+vllm['reference'].removeprefix('docker.io/')] for cmd in commands())
    started=task('start','deployments','d');assert started['config']['image']=='sha256:'+'b'*64
    task('stop','deployments','d')
    runtime['engine']='sglang';put('runtimes','r',runtime,1)

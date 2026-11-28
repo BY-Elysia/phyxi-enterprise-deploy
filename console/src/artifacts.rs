@@ -104,7 +104,7 @@ fn endpoint(value: &str) -> Result<&str, String> {
 }
 pub fn source_endpoint(s: &Source) -> Result<String, String> {
     let configured = if s.endpoint.is_empty() {
-        std::env::var("PHYXI_HF_ENDPOINT").unwrap_or_else(|_| "https://huggingface.co".into())
+        std::env::var("PHYXI_HF_ENDPOINT").unwrap_or_else(|_| "https://hf-mirror.com".into())
     } else {
         s.endpoint.clone()
     };

@@ -17,7 +17,7 @@ pub const NGINX: &str =
 #[serde(rename_all = "lowercase")]
 pub enum SourceMode {
     Direct,
-    #[serde(alias = "default")]
+    #[serde(rename = "default", alias = "daocloud")]
     DaoCloud,
     Enterprise,
 }
@@ -32,7 +32,7 @@ pub struct Sources {
 impl Default for Sources {
     fn default() -> Self {
         Self {
-            mode: SourceMode::Direct,
+            mode: SourceMode::DaoCloud,
             mirror_prefix: String::new(),
             gateway_image: NGINX.into(),
         }
@@ -111,7 +111,7 @@ pub fn save(data: &Path, settings: &Sources) -> Result<(), String> {
 pub fn info(data: &Path) -> Result<Value, String> {
     let c = load(data)?;
     Ok(
-        json!({"default_gateway_image":NGINX,"effective_gateway_image":c.resolve(&c.gateway_image)?,"config":c,"note":"默认使用镜像原始地址。可为 Docker Hub 选择公共镜像或企业代理。"}),
+        json!({"default_gateway_image":NGINX,"effective_gateway_image":c.resolve(&c.gateway_image)?,"config":c,"note":"默认使用 DaoCloud 公共镜像服务，用于 Docker Hub 镜像。其他仓库地址原样使用；失败不静默切换其他公共源。"}),
     )
 }
 pub async fn pull(
@@ -184,12 +184,19 @@ mod tests {
     use super::*;
     #[test]
     fn docker_hub_uses_selected_source_and_other_registries_stay_explicit() {
-        let direct = Sources::default();
+        let direct = Sources {
+            mode: SourceMode::Direct,
+            ..Sources::default()
+        };
         for image in [NGINX, "team/tool:v1", "docker.io/library/nginx:stable"] {
             assert_eq!(direct.resolve(image).unwrap(), image);
         }
-        let c: Sources = serde_json::from_value(json!({"mode":"default"})).unwrap();
-        assert_eq!(serde_json::to_value(&c).unwrap()["mode"], "daocloud");
+        let c = Sources::default();
+        assert_eq!(serde_json::to_value(&c).unwrap()["mode"], "default");
+        for saved in ["default", "daocloud"] {
+            let config: Sources = serde_json::from_value(json!({"mode":saved})).unwrap();
+            assert_eq!(config.resolve(NGINX).unwrap(), c.resolve(NGINX).unwrap());
+        }
         assert_eq!(
             c.resolve("nginx:1.28-bookworm").unwrap(),
             "m.daocloud.io/docker.io/library/nginx:1.28-bookworm"
