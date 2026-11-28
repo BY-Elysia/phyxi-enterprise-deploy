@@ -16,7 +16,7 @@ export function performanceSummary(totals, { compact = false } = {}) {
       totals.ttft_samples,
     ],
     [
-      "估算生成速度",
+      "生成速度",
       measurement(totals.generation_tps, "Token/s"),
       totals.tps_samples,
     ],
@@ -55,7 +55,7 @@ export function performanceSummary(totals, { compact = false } = {}) {
     p = document.createElement("p");
   summary.textContent = "指标口径";
   p.textContent =
-    "首 Token 延迟从网关接到请求计至首个有效输出片段。生成速度按成功的单候选流式请求估算：后续输出 Token 总数除以首末输出片段的累计间隔。总耗时 P95 表示 95% 的成功请求在此时间内结束。";
+    "首 Token 延迟从网关接到请求计至首个有效输出片段。生成速度取自成功且只返回一个候选结果的流式请求。用首个 Token 之后的输出 Token 总数，除以首末输出片段之间的累计秒数。总耗时 P95 表示 95% 的成功请求在此时间内结束。";
   notes.append(summary, p);
   const root = section.attachShadow({ mode: "open" }),
     css = document.createElement("style");

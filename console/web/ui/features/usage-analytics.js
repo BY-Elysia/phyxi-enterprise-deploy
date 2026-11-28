@@ -6,7 +6,7 @@ const tokenMetrics = [
   ["cached_tokens", "其中缓存命中", "#a3722d"],
 ];
 const format = new Intl.NumberFormat("zh-CN");
-const count = (n) => (n == null ? "未上报" : format.format(n));
+const count = (n) => (n == null ? "暂无数据" : format.format(n));
 function el(tag, text, cls) {
   const element = document.createElement(tag);
   if (text != null) element.textContent = text;
@@ -222,7 +222,7 @@ export function renderAnalytics(data, grouping, workspaces, table) {
     summary.append(block);
   }
   composition(
-    "已上报 Token",
+    "Token 用量",
     t.requests ? total : 0,
     [
       ["输入", t.requests ? t.input_tokens : 0, tokenMetrics[0][2]],
@@ -248,8 +248,9 @@ export function renderAnalytics(data, grouping, workspaces, table) {
     box.append(
       el(
         "p",
-        format.format(t.requests - t.complete) +
-          " 次请求未完整上报输入和输出，统计仅计入已知用量。",
+        total == null
+          ? `共 ${count(t.requests)} 次请求，暂无用量数据。`
+          : `有 ${count(t.requests - t.complete)} 次请求的用量不完整，实际用量可能更高。`,
         "usage-coverage",
       ),
     );
@@ -312,7 +313,7 @@ export function renderAnalytics(data, grouping, workspaces, table) {
         ],
         data.lengths.map((r) => [
           {
-            "-1": "未上报",
+            "-1": "暂无数据",
             0: "0–1,023",
             1: "1,024–8,191",
             2: "8,192–32,767",
@@ -349,7 +350,7 @@ export function renderAnalytics(data, grouping, workspaces, table) {
   const label = grouping.selectedOptions[0].textContent;
   const columns = [label, "推理请求", "输入 Token", "输出 Token"];
   if (t.cached_tokens != null) columns.push("其中缓存命中");
-  columns.push("首 Token P95", "总耗时 P95", "估算生成速度");
+  columns.push("首 Token P95", "总耗时 P95", "生成速度");
   if (data.groups.length) {
     section.append(
       table(

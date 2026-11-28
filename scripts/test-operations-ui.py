@@ -215,6 +215,8 @@ def main():
     assert sum(b['requests'] for b in agg['analytics']['buckets'])==126
     assert page.request.get(base+'/api/usage?group_by=key&model=other',headers=headers).json()['analytics']['totals']['input_tokens'] is None
     page.goto(base+'/#usage')
+    expect(page.get_by_role('heading',name='Token 用量',exact=True)).to_be_visible()
+    expect(page.locator('.usage-coverage')).to_contain_text('有 1 次请求的用量不完整')
     expect(page.locator('.usage-metrics')).to_contain_text('21,500')
     expect(page.locator('.usage-coverage')).to_contain_text('1 次请求')
     chart=page.get_by_role('slider');chart.focus();chart.press('Home');expect(chart).to_have_attribute('aria-valuenow','0')
