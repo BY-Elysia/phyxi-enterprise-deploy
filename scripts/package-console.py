@@ -50,7 +50,7 @@ manifest = {'nvidia_toolkit_version': nvidia_toolkit.LOCK['version'], 'config_id
 checksums = [digest.hexdigest() + '  console-image.tar.gz']
 checksums.extend(f'{digest}  nvidia-toolkit/{name}' for name, digest in nvidia_toolkit.packages(arch).items())
 (a.output/'SHA256SUMS').write_text('\n'.join(checksums)+'\n')
-for name in ['install.sh', 'scripts/nvidia_toolkit.py', 'console/nvidia-toolkit.json', 'scripts/bootstrap-console.py', 'scripts/console-image.py', 'scripts/fetch-console-release.py',
+for name in ['install.sh', 'scripts/nvidia_toolkit.py', 'scripts/offline_vllm.py', 'console/nvidia-toolkit.json', 'scripts/bootstrap-console.py', 'scripts/console-image.py', 'scripts/fetch-console-release.py',
              'deployment/compose.console-only.yaml', 'deployment/compose.gpu-utility.yaml',
              'deployment/compose.executor.yaml', 'deployment/phyxi-executor.service',
              'scripts/install-executor.py', 'scripts/bootstrap-host.py', 'scripts/backup-executor.py', 'docs/executor-architecture.md',

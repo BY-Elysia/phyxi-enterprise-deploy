@@ -13,6 +13,11 @@ on:
       - 'docs/prebuilt-release.md'
       - '.github/workflows/console-release.yml'
   workflow_dispatch:
+    inputs:
+      publish_with_vllm:
+        description: Publish the platform ZIP and optional offline vLLM volumes in a GitHub Release
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -39,6 +44,7 @@ jobs:
           python3 scripts/test-executor.py
           python3 scripts/test-admin-security.py
           python3 scripts/test-console-release.py
+          python3 scripts/test-offline-vllm.py
       - uses: docker/setup-buildx-action@v3
       - name: Build native AMD64 image
         uses: docker/build-push-action@v6
@@ -76,3 +82,40 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_with_vllm && github.ref == 'refs/heads/main'
+    needs: amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve verified platform ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir release
+          name="phyxi-console-linux-amd64-${GITHUB_SHA:0:7}.zip"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" | jq -r --arg name "phyxi-console-linux-amd64-$GITHUB_SHA" '.artifacts[] | select(.name == $name) | .id')
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "release/$name"
+          unzip -q "release/$name" -d release/platform
+          test "$(jq -r .revision release/platform/manifest.json)" = "$GITHUB_SHA"
+      - name: Package pinned vLLM image
+        run: |
+          # Reclaim unused SDKs on the disposable hosted runner for the Docker import test.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          command -v skopeo || (sudo apt-get update && sudo apt-get install -y skopeo)
+          python3 scripts/package-vllm.py release/volumes
+          mv release/volumes/* release/
+      - name: Verify offline installation and image discovery on native AMD64
+        run: sudo python3 scripts/test-oneclick-install.py release/platform --expect-vllm
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "console-${GITHUB_SHA:0:7}" --target "$GITHUB_SHA" \
+            --title "Linux AMD64 控制台与可选 vLLM 离线镜像" --notes-file docs/offline-release-notes.md \
+            release/*.zip release/phyxi-vllm-*.json release/phyxi-vllm-*.part*

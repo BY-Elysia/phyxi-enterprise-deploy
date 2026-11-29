@@ -17,6 +17,8 @@ cargo build --release --workspace --locked
 
 **服务器安装。** 在 Ubuntu 22.04 或 24.04 上，解压预构建安装包，执行 `sudo bash install.sh` 并按提示设置管理员密码。脚本自动导入镜像，启动控制台容器和同机的 systemd 执行器。执行器负责访问模型目录、设备和 Docker，控制台容器通过 Unix socket 提交任务。[获取和校验安装包](docs/prebuilt-release.md) · [安装执行器与控制台](docs/executor-architecture.md)
 
+**离线使用 vLLM。** 从 [GitHub Releases](https://github.com/BY-Elysia/phyxi-enterprise-deploy/releases/latest) 下载平台 ZIP，以及同一版本的全部 `phyxi-vllm-*` 附件（清单和分卷）。把这些文件放在一起，解压平台 ZIP，运行同一个 `sudo bash install.sh` 即可自动导入镜像。只装平台时只下载 ZIP。模型权重可单独拷入服务器。
+
 ## 选择推理方式
 
 | 已有环境 | 在控制台中如何使用 |

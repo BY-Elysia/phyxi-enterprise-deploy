@@ -58,8 +58,11 @@ release_digest=None
 if a.bundle:
     release_digest=hashlib.sha256(manifest_file.read_bytes()).hexdigest()
     print('正在校验并导入控制台镜像…',flush=True)
-    try:a.image=importlib.import_module('console-image').prepare(bundle=root)
-    except (ValueError,OSError,subprocess.CalledProcessError) as e:p.exit(1,f'镜像导入失败：{e}\n')
+    try:
+        a.image=importlib.import_module('console-image').prepare(bundle=root)
+        import offline_vllm
+        offline_vllm.prepare(root,json.loads(manifest_file.read_text())['revision'])
+    except (ValueError,KeyError,TypeError,OSError,subprocess.CalledProcessError) as e:p.exit(1,f'镜像导入失败：{e}\n')
 else:
     run(['docker','image','inspect',a.image],stdout=subprocess.DEVNULL)
 auth=data.parent/'console-auth'

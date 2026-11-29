@@ -4,7 +4,13 @@
 
 `Console release package` 工作流在 dev 的相关修改推送后自动运行，也支持手动触发。它先执行 Rust、接口和管理员安全检查，再在 GitHub 原生 AMD64 runner 构建镜像，生成按完整提交 SHA 命名的 Actions 安装包。沿用仓库访问权限，不创建公开镜像仓库或自动部署到服务器。
 
-安装包包含压缩镜像、manifest.json（源码提交、镜像 ID、架构、SHA256）、SHA256SUMS、安装脚本与 Compose 文件。不含编译工具链、数据库、证书或密码。Actions 产物保存 30 天；长期版本应由运维归档下载包。本期提供 Actions 构建产物，不自动创建 GitHub Release 标签。
+安装包包含压缩镜像、manifest.json（源码提交、镜像 ID、架构、SHA256）、SHA256SUMS、安装脚本与 Compose 文件。不含编译工具链、数据库、证书或密码。Actions 产物保存 30 天；长期版本应由运维归档下载包。在 main 手动触发工作流并勾选 publish_with_vllm，会在原生 AMD64 主机验证自动导入和控制台镜像检测，随后发布平台 ZIP 和 vLLM 附件到 GitHub Releases。
+
+### 可选 vLLM 离线镜像
+
+从同一个 Release 下载平台 ZIP 和所有 `phyxi-vllm-*` 附件。JSON 清单记录各分卷的大小、SHA256 和镜像身份。将分卷与清单放在 `install.sh` 旁，或放在解压目录的上一级并在该处保留原名的平台 ZIP。脚本自动检测分卷，校验后按编号流式导入 Docker。再次运行可以为同版本的控制台补装 vLLM，也可以复用内容一致的已有镜像。导入后可在控制台选择本机推理镜像。
+
+发布使用仓库镜像目录默认 vLLM 版本的固定摘要，目标架构为 Linux AMD64。服务器需要为下载的分卷和 Docker 展开的镜像预留空间。运行模型还需要本地权重、兼容驱动及 NVIDIA 容器工具。
 
 ### 随包提供的 NVIDIA 容器工具
 

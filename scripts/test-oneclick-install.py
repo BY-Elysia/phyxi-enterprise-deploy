@@ -15,7 +15,14 @@ import urllib.request
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('bundle', type=Path)
-bundle = parser.parse_args().bundle.resolve()
+parser.add_argument('--expect-vllm', action='store_true', help='Verify the optional release image through the executor API')
+args = parser.parse_args()
+bundle = args.bundle.resolve()
+expected_image = None
+if args.expect_vllm:
+    from offline_vllm import discover
+    revision = json.loads((bundle / 'manifest.json').read_text())['revision']
+    expected_image = json.loads(discover(bundle, revision).read_text())['image']
 if os.geteuid() != 0 or Path('/etc/phyxi').exists() or Path('/srv/phyxi').exists():
     sys.exit('Use a fresh disposable host as root')
 
@@ -25,7 +32,7 @@ if pid == 0:
     os.execl('/bin/bash', 'bash', str(bundle / 'install.sh'))
 output = bytearray()
 prompts = ['设置 admin 密码', '再次输入密码']
-deadline = time.monotonic() + 180
+deadline = time.monotonic() + (1800 if expected_image else 180)
 try:
     while time.monotonic() < deadline:
         if select.select([terminal], [], [], 1)[0]:
@@ -67,6 +74,10 @@ def check_login():
         assert json.load(r)['authenticated']
     with client.open(base + '/api/catalog', timeout=10) as r:
         assert 'records' in json.load(r)
+    if expected_image:
+        with client.open(base + '/api/images/local?engine=vllm', timeout=30) as r:
+            images = json.load(r)['images']
+        assert any(row['reference'] == expected_image and row['id'].startswith('sha256:') for row in images), images
 
 check_login()
 before = service_identity()
