@@ -288,9 +288,9 @@
           </label>
         </div>
         <div class="cert-mode-cards" role="group" aria-label="快速选择证书来源">
-          <button type="button" class="mode-card" data-cert-mode="letsencrypt" aria-pressed="true"><strong>Let’s Encrypt · 公开 CA</strong><small>内置根证书，仅需上传证书链与私钥</small></button>
-          <button type="button" class="mode-card" data-cert-mode="csr" aria-pressed="false"><strong>生成 CSR · 企业 CA 签发</strong><small>私钥保留在服务器，下载 CSR 交由内部 CA 签发</small></button>
-          <button type="button" class="mode-card" data-cert-mode="import" aria-pressed="false"><strong>导入已有 PEM 套件</strong><small>手动上传完整证书、私钥与可信根 CA</small></button>
+          <button type="button" class="mode-card" data-cert-mode="letsencrypt" aria-pressed="true"><span class="mode-card-head"><span class="mode-card-icon" style="color:#059669;background:#ecfdf5" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.6 3 8.1 7 9.5 4-1.4 7-4.9 7-9.5V6l-7-3zM9 12l2 2 4-4"/></svg></span><strong>Let’s Encrypt · 公开 CA</strong></span><small>内置根证书，仅需上传证书链与私钥</small></button>
+          <button type="button" class="mode-card" data-cert-mode="csr" aria-pressed="false"><span class="mode-card-head"><span class="mode-card-icon" style="color:#2563eb;background:#eff6ff" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 7a4 4 0 1 0-3.5 5.9L5 19.4V21h2.5v-2H10v-2h1.5l1.6-1.6A4 4 0 0 0 15 7z"/></svg></span><strong>生成 CSR · 企业 CA 签发</strong></span><small>私钥保留在服务器，下载 CSR 交由内部 CA 签发</small></button>
+          <button type="button" class="mode-card" data-cert-mode="import" aria-pressed="false"><span class="mode-card-head"><span class="mode-card-icon" style="color:#7c3aed;background:#f5f3ff" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 19h14"/></svg></span><strong>导入已有 PEM 套件</strong></span><small>手动上传完整证书、私钥与可信根 CA</small></button>
         </div>
 
         <section id="public-ca-guide" class="cert-callout">

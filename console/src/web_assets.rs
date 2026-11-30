@@ -54,6 +54,7 @@ pub async fn module(Path(path): Path<String>, headers: HeaderMap) -> Response {
         "core/view.js" => include_str!("../web/ui/core/view.js"),
         "navigation.js" => include_str!("../web/ui/navigation.js"),
         "catalog.js" => include_str!("../web/ui/catalog.js"),
+        "icons.js" => include_str!("../web/ui/icons.js"),
         "features/models.js" => include_str!("../web/ui/features/models.js"),
         "features/images.js" => include_str!("../web/ui/features/images.js"),
         "features/certificates.js" => include_str!("../web/ui/features/certificates.js"),

@@ -1,6 +1,35 @@
 import { React, EmptyState, h } from './core/view.js';
 
-function ResourceCard({ id, record, kind, label, icon, facts, state, onOpen, onEdit }) {
+function renderBrandIcon(brandIcon, fallbackPath) {
+  if (brandIcon?.type === 'image') {
+    return h('span', { className: 'resource-icon is-brand', 'aria-hidden': true },
+      h('img', { src: brandIcon.src, alt: '', width: 26, height: 26, className: 'brand-icon-img' }),
+    );
+  }
+  if (brandIcon?.type === 'vector') {
+    return h('span', {
+      className: 'resource-icon is-vector',
+      style: { background: brandIcon.bg, color: brandIcon.color, borderColor: 'transparent' },
+      'aria-hidden': true,
+    },
+    h('svg', { viewBox: '0 0 24 24' },
+      brandIcon.paths.map((p, i) => h('path', {
+        key: i,
+        d: p.d,
+        fill: p.fill ?? 'none',
+        stroke: p.stroke === 'none' ? 'none' : (p.stroke ?? 'currentColor'),
+        strokeWidth: p.stroke === 'none' ? undefined : (p.width ?? 1.8),
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+      })),
+    ));
+  }
+  return h('span', { className: 'resource-icon', 'aria-hidden': true },
+    h('svg', { viewBox: '0 0 24 24' }, h('path', { d: fallbackPath })),
+  );
+}
+
+function ResourceCard({ id, record, kind, label, icon, brandIcon, facts, state, onOpen, onEdit }) {
   const gateway = kind === 'gateways';
   return h('article', {
     className: 'resource-card',
@@ -10,9 +39,7 @@ function ResourceCard({ id, record, kind, label, icon, facts, state, onOpen, onE
   },
   h('div', { className: 'resource-head' },
     h('div', { className: 'resource-identity' },
-      h('span', { className: 'resource-icon', 'aria-hidden': true },
-        h('svg', { viewBox: '0 0 24 24' }, h('path', { d: icon })),
-      ),
+      renderBrandIcon(brandIcon, icon),
       h('div', null,
         h('h2', null, h('button', { type: 'button', className: 'link-button record-name', onClick: onOpen }, record.name)),
         h('p', { className: 'resource-caption' }, label + ' · 配置 r' + record.revision),
@@ -47,8 +74,8 @@ export function Catalog({ kind, label, icon, entries, filterActive, onOpen, onEd
       description: filterActive ? '尝试其他名称或清空搜索条件。' : kind === 'workspaces' ? '创建项目后即可创建团队。' : '新建' + label + '，开始配置。',
     });
   }
-  return entries.map(({ id, record, facts, state }) => h(ResourceCard, {
-    key: kind + '/' + id, id, record, kind, label, icon, facts, state,
+  return entries.map(({ id, record, facts, state, brandIcon }) => h(ResourceCard, {
+    key: kind + '/' + id, id, record, kind, label, icon, brandIcon, facts, state,
     onOpen: () => onOpen(id), onEdit: () => onEdit(id),
   }));
 }

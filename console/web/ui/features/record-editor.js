@@ -1,6 +1,7 @@
 import { addVllmEditor, readVllm } from './runtime-options.js';
 import { addGenerationEditor, readGeneration } from './generation.js';
 import { mountModelPathPicker } from '../../model-path-picker.js';
+import { actionIcon } from '../icons.js';
 
 
 export function createRecordEditor({
@@ -312,15 +313,19 @@ export function createRecordEditor({
   const modeLabel=document.createElement('span');modeLabel.className='mode-selector-label';modeLabel.textContent='接入方式';
   const modeCards=document.createElement('div');modeCards.className='mode-card-grid';modeCards.setAttribute('role','group');modeCards.setAttribute('aria-label','选择接入方式');
   const modeSpecs=[
-   ['container','容器镜像','通过 Docker 运行 vLLM / SGLang / LMDeploy'],
-   ['native','本机 vLLM','直接托管本机已安装的 vLLM 进程'],
-   ['external','已有服务','登记已运行的 OpenAI 兼容服务地址'],
+   ['container','容器镜像','通过 Docker 运行 vLLM / SGLang / LMDeploy','container','#0284c7','#f0f9ff'],
+   ['native','本机 vLLM','直接托管本机已安装的 vLLM 进程','terminal','#d97706','#fffbeb'],
+   ['external','已有服务','登记已运行的 OpenAI 兼容服务地址','plug','#4f46e5','#eef2ff'],
   ];
-  const modeButtons=modeSpecs.map(([value,title,desc])=>{
+  const modeButtons=modeSpecs.map(([value,title,desc,iconName,color,bg])=>{
    const card=document.createElement('button');card.type='button';card.className='mode-card';card.dataset.modeValue=value;
+   const head=document.createElement('span');head.className='mode-card-head';
+   const badge=document.createElement('span');badge.className='mode-card-icon';badge.style.color=color;badge.style.background=bg;
+   const ic=actionIcon(iconName);if(ic)badge.append(ic);
    const strong=document.createElement('strong');strong.textContent=title;
+   head.append(badge,strong);
    const small=document.createElement('small');small.textContent=desc;
-   card.append(strong,small);
+   card.append(head,small);
    card.onclick=()=>{mode.value=value;mode.dispatchEvent(new Event('change'));};
    modeCards.append(card);
    return card;

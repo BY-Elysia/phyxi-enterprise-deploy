@@ -1,10 +1,31 @@
 import { React, SectionHeading, h } from '../core/view.js';
+import { engineIcon } from '../icons.js';
 
 const engineHighlights = {
   vllm: ['PagedAttention', 'OpenAI 兼容主力'],
   sglang: ['RadixAttention', '高并发结构化输出'],
   lmdeploy: ['TurboMind', '长上下文与量化优化'],
 };
+
+function EngineMark({ engine }) {
+  const spec = engineIcon(engine);
+  return h('span', {
+    className: 'engine-brand-badge',
+    style: { background: spec.bg, color: spec.color },
+    'aria-hidden': true,
+  },
+  h('svg', { viewBox: '0 0 24 24', width: 22, height: 22 },
+    spec.paths.map((p, i) => h('path', {
+      key: i,
+      d: p.d,
+      fill: p.fill ?? 'none',
+      stroke: p.stroke === 'none' ? 'none' : (p.stroke ?? 'currentColor'),
+      strokeWidth: p.stroke === 'none' ? undefined : (p.width ?? 1.8),
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+    })),
+  ));
+}
 
 function EngineCard({ preset, records, onChoose, onOpen }) {
   const [selectedVersion, selectVersion] = React.useState(preset.default_version);
@@ -30,7 +51,10 @@ function EngineCard({ preset, records, onChoose, onOpen }) {
     'data-engine': preset.engine,
   },
   h('div', { className: 'engine-card-top' },
-    h('div', { className: 'engine-wordmark ' + preset.engine }, preset.name),
+    h('div', { className: 'engine-brand-row' },
+      h(EngineMark, { engine: preset.engine }),
+      h('div', { className: 'engine-wordmark ' + preset.engine }, preset.name),
+    ),
     record && h('span', { className: 'catalog-added-pill' }, '已添加'),
   ),
   tags.length > 0 && h('div', { className: 'model-tags engine-tags' },

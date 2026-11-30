@@ -11,6 +11,7 @@ import { createLogs } from './ui/features/logs.js';
 import { vllmRows } from './ui/features/runtime-options.js';
 import { requestSettings } from './ui/features/generation.js';
 import { filterJobs, TaskList } from './ui/features/tasks.js';
+import { resourceIconSpec, createIconElement, actionIcon } from './ui/icons.js';
 const $=id=>document.getElementById(id);
 const titles={deployments:'部署实例',models:'模型权重',images:'推理镜像',runtimes:'推理参数',gateways:'网关',workspaces:'模型 API 接入',environment:'服务器',logs:'运行日志',tasks:'执行任务',audit:'管理员审计',inference:'模型服务监控',usage:'请求与用量',reports:'验收与发布'};
 const recordTitles={...titles,workspaces:'API 项目'};
@@ -44,7 +45,7 @@ const api=createApi({
 let noticeTimer;
 function notice(t,error=false){clearTimeout(noticeTimer);const box=$('notice');box.replaceChildren();box.className=error?'error':'';if(!t)return;const text=document.createElement('span');text.textContent=t;const close=document.createElement('button');close.type='button';close.className='notice-close';close.setAttribute('aria-label','关闭提示');close.textContent='×';close.onclick=()=>notice('');box.append(text,close);noticeTimer=setTimeout(()=>notice(''),error?10000:6000);}
 function safe(fn){return async()=>{try{notice('');await fn();}catch(e){notice(e.message,true);}};}
-function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=safe(fn);return b;}
+function button(text,fn,iconName=''){const b=document.createElement('button');b.type='button';const ic=iconName?actionIcon(iconName):null;if(ic)b.append(ic);b.append(text);b.onclick=safe(fn);return b;}
 function confirmAction({title,description,accept='确认',danger=false,facts=[]}){const dialog=$('action-confirm');if(dialog.open)return Promise.resolve(false);$('confirm-title').textContent=title;$('confirm-description').textContent=description;$('confirm-accept').textContent=accept;$('confirm-accept').className=danger?'danger-solid':'primary';dialog.classList.toggle('destructive',danger);$('confirm-icon').textContent=danger?'!':'→';$('confirm-facts').replaceChildren();$('confirm-facts').hidden=!facts.length;for(const [label,value]of facts){const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=String(value);row.append(dt,dd);$('confirm-facts').append(row);}dialog.returnValue='';return new Promise(resolve=>{dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirmed'),{once:true});dialog.showModal();$('confirm-cancel').focus();});}
 $('confirm-accept').onclick=()=>$('action-confirm').close('confirmed');
 $('confirm-cancel').onclick=$('confirm-close').onclick=()=>$('action-confirm').close('cancelled');
@@ -170,7 +171,7 @@ function renderCards(){
  renderCatalog({
   kind,label:recordTitles[kind],icon:kind==='deployments'?'M5 4h14v6H5z M5 14h14v6H5z M8 7h.01 M12 7h4 M8 17h.01 M12 17h4':navPaths[kind],
   entries:visible.map(([id,record])=>({
-   id,record,facts:resourceFacts(kind,record.data,id),state:kind==='deployments'?deploymentBadge(id):null,
+   id,record,facts:resourceFacts(kind,record.data,id),state:kind==='deployments'?deploymentBadge(id):null,brandIcon:resourceIconSpec(kind,record,catalog),
   })),
   filterActive:Boolean(filterText),
   onOpen:id=>showView(kind+'/'+encodeURIComponent(id)),
@@ -227,29 +228,30 @@ function renderSelection(){
  $('selected-actions').replaceChildren();
  const id=selection[view],kind=view;
  const actions={models:['download'],images:['pull_image'],deployments:r.data.mode==='external'?[]:['start','redeploy','stop'],gateways:[],runtimes:[],workspaces:[]};
+ const actionIcons={start:'play',stop:'stop',redeploy:'refresh',download:'download',pull_image:'download',gateway_start:'play',gateway_stop:'stop'};
  for(const action of actions[kind]){
   if(action==='pull_image'&&r.data.reference.startsWith('sha256:'))continue;
   if(action==='download'&&!r.data.source)continue;
-  const b=button(actionNames[action],()=>submit(action,kind,id));
+  const b=button(actionNames[action],()=>submit(action,kind,id),actionIcons[action]||'');
   if(['start','download','pull_image','gateway_start'].includes(action))b.className='primary';
   if(['stop','gateway_stop'].includes(action))b.className='quiet danger';
   if(kind==='deployments'&&['start','stop','redeploy','verify'].includes(action)){b.dataset.instanceAction=action;b.dataset.deployment=id;}
   $('selected-actions').append(b);
  }
- if(['models','images','runtimes'].includes(kind))$('selected-actions').append(button('编辑配置',()=>edit(id)));
+ if(['models','images','runtimes'].includes(kind))$('selected-actions').append(button('编辑配置',()=>edit(id),'edit'));
  if(['models','images'].includes(kind))resourceDetails(kind,r.data,id);
- if(kind==='models')$('selected-actions').append(button('检查服务器权重文件',()=>assetStatus(kind,id)));
+ if(kind==='models')$('selected-actions').append(button('检查服务器权重文件',()=>assetStatus(kind,id),'check'));
  if(kind==='deployments'){
   $('deployment-check-result').hidden=true;
-  $('selected-actions').append(button('编辑部署配置',()=>edit(id)));
+  $('selected-actions').append(button('编辑部署配置',()=>edit(id),'edit'));
   if(r.data.mode!=='external'){
-   const check=button('检查配置组合与变更',()=>checkDeployment(id,check));
+   const check=button('检查配置组合与变更',()=>checkDeployment(id,check),'check');
    $('selected-actions').prepend(check);
-   const logs=button('查看运行日志',()=>showView('logs/model/'+encodeURIComponent(id)));
+   const logs=button('查看运行日志',()=>showView('logs/model/'+encodeURIComponent(id)),'terminal');
    $('selected-actions').append(logs);
   }
  }
- if(kind==='images')$('selected-actions').append(button('检查服务器镜像',()=>assetStatus(kind,id)));
+ if(kind==='images')$('selected-actions').append(button('检查服务器镜像',()=>assetStatus(kind,id),'check'));
  if(kind==='workspaces')renderWorkspace(id);
  renderDetailNavigation(kind,id);
  if(kind==='models'||kind==='images'){
@@ -824,30 +826,38 @@ if(a&&v.changes.length){
 const archCard=document.createElement('section');archCard.className='parameter-section';
 const archH=document.createElement('h3');archH.textContent='实例组成与关联资源';archCard.append(archH);
 const archList=document.createElement('div');archList.className='detail-link-grid';
-const addArchRow=(tag,titleText,subText,href)=>{
+const addArchRow=(tag,titleText,subText,href,iconSpec)=>{
  const row=href?document.createElement('a'):document.createElement('div');
  row.className='detail-link-row';if(href)row.href=href;
- const left=document.createElement('div');
+ const left=document.createElement('div');left.className='detail-link-lead';
+ if(iconSpec){
+  const badge=document.createElement('span');badge.className='detail-link-icon';badge.setAttribute('aria-hidden','true');
+  if(iconSpec.type==='vector'){badge.style.background=iconSpec.bg;badge.style.color=iconSpec.color;}
+  const iconEl=createIconElement(iconSpec,20);
+  if(iconEl)badge.append(iconEl);
+  left.append(badge);
+ }
+ const textWrap=document.createElement('div');textWrap.className='detail-link-text';
  const k=document.createElement('span');k.className='detail-link-tag';k.textContent=tag;
  const strong=document.createElement('strong');strong.textContent=titleText;
  const small=document.createElement('small');small.textContent=subText;
- left.append(k,strong,small);row.append(left);
+ textWrap.append(k,strong,small);left.append(textWrap);row.append(left);
  if(href){const chev=document.createElement('span');chev.className='detail-link-chev';chev.setAttribute('aria-hidden','true');chev.textContent='›';row.append(chev);}
  archList.append(row);
 };
-addArchRow('模型权重',name('models',modelId),d?.model_name||catalog.models?.[modelId]?.data.model_name||'查看权重配置',modelId?'#models/'+encodeURIComponent(modelId):'');
-if(method==='Docker 容器')addArchRow('推理镜像',name('images',imageId),imageId?summary('images',catalog.images[imageId].data):'未选择镜像',imageId?'#images/'+encodeURIComponent(imageId):'');
-addArchRow('推理参数',name('runtimes',runtimeId),runtimeId?summary('runtimes',catalog.runtimes[runtimeId].data):'未选择参数方案',runtimeId?'#runtimes/'+encodeURIComponent(runtimeId):'');
+addArchRow('模型权重',name('models',modelId),d?.model_name||catalog.models?.[modelId]?.data.model_name||'查看权重配置',modelId?'#models/'+encodeURIComponent(modelId):'',modelId?resourceIconSpec('models',catalog.models[modelId],catalog):null);
+if(method==='Docker 容器')addArchRow('推理镜像',name('images',imageId),imageId?summary('images',catalog.images[imageId].data):'未选择镜像',imageId?'#images/'+encodeURIComponent(imageId):'',imageId?resourceIconSpec('images',catalog.images[imageId],catalog):null);
+addArchRow('推理参数',name('runtimes',runtimeId),runtimeId?summary('runtimes',catalog.runtimes[runtimeId].data):'未选择参数方案',runtimeId?'#runtimes/'+encodeURIComponent(runtimeId):'',runtimeId?resourceIconSpec('runtimes',catalog.runtimes[runtimeId],catalog):null);
 if(linkedWorkspaces.length){
  for(const [wid,w] of linkedWorkspaces){
-  addArchRow('API 项目',w.name,'成员密钥、接口文档与模型试跑','#workspaces/'+encodeURIComponent(wid));
+  addArchRow('API 项目',w.name,'成员密钥、接口文档与模型试跑','#workspaces/'+encodeURIComponent(wid),resourceIconSpec('workspaces',w,catalog));
  }
 }else if(linkedGateways.length){
  for(const [gid,g] of linkedGateways){
-  addArchRow('关联网关',g.name,`https://${g.data.config.domain}:${g.data.config.port}`,'#gateways/'+encodeURIComponent(gid));
+  addArchRow('关联网关',g.name,`https://${g.data.config.domain}:${g.data.config.port}`,'#gateways/'+encodeURIComponent(gid),resourceIconSpec('gateways',g,catalog));
  }
 }else{
- addArchRow('对外开放','尚未关联 API 项目','前往模型 API 接入开放给团队','#workspaces');
+ addArchRow('对外开放','尚未关联 API 项目','前往模型 API 接入开放给团队','#workspaces',resourceIconSpec('workspaces',null,catalog));
 }
 archCard.append(archList);
 box.append(archCard);
@@ -865,7 +875,7 @@ if(recent){
 }
 return v;}
 
-async function checkDeployment(id,trigger){if(trigger.disabled)return;trigger.disabled=true;trigger.textContent='正在检查…';const result=$('deployment-check-result');result.hidden=false;result.className='check-feedback';result.textContent='正在检查配置组合并对比运行快照…';try{const v=await deploymentDetails(id);if(!v||view!=='deployments'||detailId!==id)return;result.className='check-feedback '+(v.preparation_error?'check-failed':'check-passed');result.textContent=v.preparation_error?'检查未通过：'+v.preparation_error:!v.running?'配置组合检查完成：当前无运行实例。启动时仍会检查权重、GPU 和服务健康。':v.changes.length?`检查完成：发现 ${v.changes.length} 项未应用变更，请查看下方“待应用变更”表格。`:'检查完成：当前草稿与运行配置一致。';result.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){if(view==='deployments'&&detailId===id){result.className='check-feedback check-failed';result.textContent='检查失败：'+e.message;}}finally{trigger.disabled=false;trigger.textContent='检查配置组合与变更';}}
+async function checkDeployment(id,trigger){if(trigger.disabled)return;trigger.disabled=true;trigger.textContent='正在检查…';const result=$('deployment-check-result');result.hidden=false;result.className='check-feedback';result.textContent='正在检查配置组合并对比运行快照…';try{const v=await deploymentDetails(id);if(!v||view!=='deployments'||detailId!==id)return;result.className='check-feedback '+(v.preparation_error?'check-failed':'check-passed');result.textContent=v.preparation_error?'检查未通过：'+v.preparation_error:!v.running?'配置组合检查完成：当前无运行实例。启动时仍会检查权重、GPU 和服务健康。':v.changes.length?`检查完成：发现 ${v.changes.length} 项未应用变更，请查看下方“待应用变更”表格。`:'检查完成：当前草稿与运行配置一致。';result.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){if(view==='deployments'&&detailId===id){result.className='check-feedback check-failed';result.textContent='检查失败：'+e.message;}}finally{trigger.disabled=false;trigger.replaceChildren(actionIcon('check'),'检查配置组合与变更');}}
 
 function dataTable(headers,rows){const table=document.createElement('table');table.className='parameter-table';const head=table.createTHead().insertRow();for(const title of headers){const th=document.createElement('th');th.textContent=title;head.append(th);}const body=table.createTBody();for(const values of rows){const row=body.insertRow();for(const value of values)row.insertCell().textContent=String(value??'—');}return table;}
 $('refresh-reports').onclick=safe(()=>Promise.all([checkAcceptance(),renderReports()]));
@@ -986,8 +996,8 @@ async function gatewayWorkflow(id){
  if(sequence!==gatewayWorkflowSequence||view!=='gateways'||selection.gateways!==id||!detailId||detailPage==='certificates')return;
  const root=$('gateway-workflow');root.hidden=false;
  const signature=JSON.stringify([id,detailPage,s]);if(signature===gatewayWorkflowSignature&&root.children.length&&$('selected-actions').children.length)return;gatewayWorkflowSignature=signature;
- const header=$('selected-actions');header.replaceChildren(button('编辑入口配置',()=>edit(id)));
- const toggle=button(s.running?'停止网关':'启动网关',()=>submit(s.running?'gateway_stop':'gateway_start','gateways',id));
+ const header=$('selected-actions');header.replaceChildren(button('编辑入口配置',()=>edit(id),'edit'));
+ const toggle=button(s.running?'停止网关':'启动网关',()=>submit(s.running?'gateway_stop':'gateway_start','gateways',id),s.running?'stop':'play');
  const blocked=s.running?(s.busy?'有任务正在执行':''):gatewayStartBlock(s);
  toggle.disabled=Boolean(blocked);toggle.title=blocked;toggle.className=s.running?'quiet danger':'primary';header.prepend(toggle);
  const cards=document.createElement('div');cards.className='gateway-status-grid';
