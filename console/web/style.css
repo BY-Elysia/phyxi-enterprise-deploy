@@ -2806,7 +2806,123 @@ th button,
   min-height: 30px !important;
   padding: 4px 12px !important;
   font-size: 12.5px !important;
-  border-radius: 8px !important;
+  border-radius: 9px !important;
+}
+
+/* ==========================================================================
+   8. Apple-Inspired Concentric Rounded Corner System & Soft Card Elevation
+   ========================================================================== */
+
+/* Outer cards, panels & surfaces (16px continuous-feel radius) */
+.resource-card,
+.model-card,
+.engine-card,
+.panel,
+.parameter-section,
+.detail-hero,
+.cert-status-card,
+.cert-config-card,
+.gateway-next,
+.gateway-impact,
+.project-detail .project-panel,
+.project-detail .parameter-section,
+.project-detail #detail-content section.portal,
+.log-panel,
+.run-list,
+.run-detail,
+.audit-day,
+.engine-chart,
+.engine-empty,
+.usage-composition,
+.usage-trend,
+.usage-breakdown,
+.usage-logs,
+.usage-diagnostics,
+.usage-analytics .inference-performance,
+.report-card,
+.service-summary {
+  border-radius: 16px;
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.028), 0 4px 14px rgba(15, 23, 42, 0.022);
+}
+.resource-card,
+.model-card,
+.engine-card {
+  transition: border-color 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.resource-card:hover,
+.model-card:hover,
+.engine-card:hover {
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 10px 26px rgba(15, 23, 42, 0.05);
+}
+
+/* Modals & dialogs (20px Apple sheet radius) */
+dialog,
+#editor,
+#action-confirm,
+.compact-dialog {
+  border-radius: 20px;
+}
+
+/* Nested sub-cards, tiles & interactive boxes (13px concentric radius) */
+.detail-kpi-tile,
+.gateway-status-grid > div,
+.host-card,
+.detail-link-row,
+.detail-recent-bar,
+.cert-csr-card,
+.cert-upload-tile,
+.cert-callout,
+.cert-config-card .mode-card,
+.mode-card-grid .mode-card,
+.trial-bubble,
+.release-card,
+.detail-sub-disclosure,
+.generation-presets,
+.directory-empty,
+.model-path-picker,
+.detail-hero-specs,
+.member-directory > .table-scroll,
+.member-keys > .table-scroll {
+  border-radius: 13px;
+}
+
+/* Controls, inputs, chips & nav items (10px-11px Apple control radius) */
+button:where(:not(.nav-item):not(.back-link):not(.notice-close):not(.mode-card):not(.ops-kpi-pill):not(.job):not(.trial-starter-chip):not(.monitor-chart-trigger):not(.copy-btn):not(.member-action):not(.link-button):not(.record-name):not(.request-route)),
+button.primary,
+button.model-choose,
+.detail-hero-action.primary-link,
+.project-detail .published-model .portal-link,
+.docs-tools > a,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+select,
+textarea,
+.published-endpoint,
+.detail-endpoint-chip,
+.job,
+.nav-item {
+  border-radius: 10px;
+}
+.resource-icon,
+.resource-icon.is-brand,
+.resource-icon.is-vector,
+.detail-link-icon,
+.engine-brand-badge {
+  border-radius: 11px;
+}
+.mode-card-icon {
+  border-radius: 8px;
+}
+.resource-state,
+.state,
+.count-badge,
+.catalog-added-pill,
+.release-pill {
+  border-radius: 999px;
+}
+.cert-upload-tile input[type="file"]::file-selector-button {
+  border-radius: 8px;
 }
 
 @media (max-width: 960px) {
