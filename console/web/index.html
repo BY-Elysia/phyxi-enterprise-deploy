@@ -264,8 +264,13 @@
         <button type="button" id="certificate-x" class="quiet" aria-label="关闭证书管理">✕</button>
       </div>
       <p id="certificate-domain" class="hint"></p>
-      <p id="certificate-status" class="hint"></p>
+      <p id="certificate-status" class="cert-status-banner" role="status"></p>
       <details><summary>查看证书签发者、有效期与指纹</summary><pre id="certificate-details" style="white-space:pre-wrap"></pre></details>
+      <div class="cert-mode-cards" role="group" aria-label="快速选择证书来源">
+        <button type="button" class="mode-card" data-cert-mode="letsencrypt" aria-pressed="true"><strong>Let’s Encrypt · 公开 CA</strong><small>推荐 · 控制台已内置根证书，仅需上传证书链与私钥</small></button>
+        <button type="button" class="mode-card" data-cert-mode="csr" aria-pressed="false"><strong>生成 CSR · 企业 CA 签发</strong><small>私钥留在服务器，下载 CSR 交给内部 CA 签发</small></button>
+        <button type="button" class="mode-card" data-cert-mode="import" aria-pressed="false"><strong>导入已有 PEM 套件</strong><small>手动上传完整证书、私钥与可信根 CA</small></button>
+      </div>
       <label>证书来源
         <select id="certificate-mode">
           <option value="letsencrypt">Let’s Encrypt · 公开 CA（推荐）</option>

@@ -37,7 +37,9 @@ export function readVllm(form){
 }
 export function addVllmEditor(data,{target,form,schema,button}){
  const section=document.createElement('details');section.id='vllm-options';section.className='vllm-options';
- const heading=document.createElement('summary');heading.textContent='vLLM 启动参数';section.append(heading);
+ const heading=document.createElement('summary');heading.textContent='vLLM 启动参数';
+ const countPill=document.createElement('span');countPill.className='vllm-count-pill';countPill.hidden=true;heading.append(countPill);
+ section.append(heading);
  const basic=document.createElement('div');basic.className='vllm-grid';section.append(basic);
  const advanced=document.createElement('details');advanced.className='vllm-advanced';const summary=document.createElement('summary');summary.textContent='高级参数';advanced.append(summary);section.append(advanced);
  const containers=new Map([['基础参数',basic]]);
@@ -59,7 +61,15 @@ export function addVllmEditor(data,{target,form,schema,button}){
  for(const [k,v] of Object.entries(data.vllm?.extra||{}))addRow(k,v);
  const add=button('＋ 添加扩展参数',()=>addRow());add.type='button';extensions.append(add);section.append(extensions);
  const preview=document.createElement('details');preview.className='vllm-advanced';const pt=document.createElement('summary');pt.textContent='查看附加启动参数';const pre=document.createElement('pre');preview.append(pt,pre);section.append(preview);
- function updatePreview(){try{const v=readVllm(form),args=[];for(const [k,val] of Object.entries({...v.parameters,...v.extra})){args.push('--'+(val===false?'no-':'')+k);if(typeof val!=='boolean')args.push(typeof val==='object'?JSON.stringify(val):String(val));}pre.textContent=args.length?JSON.stringify(args,null,2):'未设置附加参数，沿用引擎默认。';}catch(e){pre.textContent=e.message;}}
+ function updatePreview(){
+  try{
+   const v=readVllm(form),entries=Object.entries({...v.parameters,...v.extra}),args=[];
+   countPill.hidden=!entries.length;
+   if(entries.length)countPill.textContent=`已设置 ${entries.length} 项`;
+   for(const [k,val] of entries){args.push('--'+(val===false?'no-':'')+k);if(typeof val!=='boolean')args.push(typeof val==='object'?JSON.stringify(val):String(val));}
+   pre.textContent=args.length?JSON.stringify(args,null,2):'未设置附加参数，沿用引擎默认。';
+  }catch(e){pre.textContent=e.message;}
+ }
  section.addEventListener('input',updatePreview);section.addEventListener('change',updatePreview);
  target.append(section);
  const engine=form.elements.engine,previous=engine.onchange;

@@ -108,6 +108,8 @@ export function workspaceOverview(
   }
   const count = node("small");
   destination("团队与成员", project + "/members", count);
+  destination("接口文档与示例", project + "/docs", node("small", "curl / Python / OpenCode"));
+  destination("模型试跑", project + "/trial", node("small", "在线对话验证"));
   destination("查看调用记录", usageHref, node("small", "按成员查看"));
   layout.append(published, settings, access);
   root.append(layout);
@@ -145,7 +147,14 @@ export function workspaceOverview(
         const copy = button("复制地址", async () => {
           try {
             await navigator.clipboard.writeText(address.textContent);
+            copy.dataset.copied = "true";
             copy.textContent = "已复制";
+            setTimeout(() => {
+              if (copy.isConnected) {
+                delete copy.dataset.copied;
+                copy.textContent = "复制地址";
+              }
+            }, 1800);
           } catch {
             const range = document.createRange();
             range.selectNodeContents(address);
@@ -155,6 +164,7 @@ export function workspaceOverview(
             copy.textContent = "已选中地址";
           }
         });
+        copy.className = "copy-btn";
         endpoint.append(node("span", "API 地址"), address, copy);
         state.append(model, metadata, endpoint);
         const portal = linkTo("打开开发者中心", doc.docs_url, true);
@@ -438,9 +448,12 @@ export async function workspaceMembers(root, id, api, button, confirm) {
                 );
                 action.className = "member-action";
               }
+              const badge = node("span", labels[k.status]);
+              badge.className = "member-state-pill";
+              badge.dataset.state = k.status;
               return [
                 k.label,
-                labels[k.status],
+                badge,
                 time(k.created),
                 k.expires ? time(k.expires) : "长期有效",
                 time(k.last_used),
@@ -522,13 +535,23 @@ export async function workspaceMembers(root, id, api, button, confirm) {
               actions.append(button("生成激活链接", () => invite(person)));
             }
             actions.append(manage);
-            return [
-              person.name,
+            const accountBadge = node(
+              "span",
               !person.enabled
                 ? "已停用"
                 : person.activated
                   ? person.login
                   : "待激活",
+            );
+            accountBadge.className = "member-state-pill";
+            accountBadge.dataset.state = !person.enabled
+              ? "disabled"
+              : person.activated
+                ? "active"
+                : "pending";
+            return [
+              person.name,
+              accountBadge,
               status,
               time(person.last_used),
               actions,

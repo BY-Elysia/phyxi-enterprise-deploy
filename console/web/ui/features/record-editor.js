@@ -307,7 +307,22 @@ export function createRecordEditor({
 
  function mountInferenceMode(form,data){
   const f=form.elements,mode=f.mode,binary=f.native_binary;
-  const feedback=document.createElement('p');feedback.className='hint';
+  const modeCards=document.createElement('div');modeCards.className='wide mode-card-grid';modeCards.setAttribute('role','group');modeCards.setAttribute('aria-label','快速选择接入方式');
+  const modeSpecs=[
+   ['container','容器镜像','通过 Docker 运行 vLLM / SGLang / LMDeploy'],
+   ['native','本机 vLLM','直接托管本机已安装的 vLLM 进程'],
+   ['external','已有服务','登记已运行的 OpenAI 兼容服务地址'],
+  ];
+  const modeButtons=modeSpecs.map(([value,title,desc])=>{
+   const card=document.createElement('button');card.type='button';card.className='mode-card';card.dataset.modeValue=value;
+   const strong=document.createElement('strong');strong.textContent=title;
+   const small=document.createElement('small');small.textContent=desc;
+   card.append(strong,small);
+   card.onclick=()=>{mode.value=value;mode.dispatchEvent(new Event('change'));};
+   modeCards.append(card);
+   return card;
+  });
+  const feedback=document.createElement('p');feedback.className='hint wide';
   const detect=editorButton('检测服务返回的模型',async()=>{
    const port=f.port.value;
    try{
@@ -319,8 +334,9 @@ export function createRecordEditor({
    }catch(error){feedback.textContent=error.message;}
   });
   const names=document.createElement('datalist');names.id='native-service-models';
-  mode.parentElement.after(feedback,detect,names);
+  mode.parentElement.after(modeCards,feedback,detect,names);
   async function render(){
+   for(const btn of modeButtons)btn.setAttribute('aria-pressed',String(btn.dataset.modeValue===mode.value));
    const native=mode.value==='native',external=mode.value==='external';
    for(const field of ['model','runtime','gpu_uuids'])f[field].parentElement.hidden=external;
    const gpuBox=form.querySelector('.gpu-list');if(gpuBox)gpuBox.hidden=external||(native&&!f.gpu_uuids.value&&gpuBox.dataset.unavailable==='true');
@@ -346,8 +362,36 @@ export function createRecordEditor({
  async function loadGpuChoices(){
   const input=$('record-form').elements.gpu_uuids;
   const box=document.createElement('div');box.className='wide gpu-list';input.parentElement.after(box);
-  try{const devices=await api('/gpus');if(!devices.length)return;
-  for(const gpu of devices){const label=document.createElement('label');label.className='gpu';const check=document.createElement('input');check.type='checkbox';check.checked=input.value.split(',').map(v=>v.trim()).includes(gpu.uuid);const text=document.createElement('span');text.textContent=`${gpu.name} · ${gpu.used_mib} / ${gpu.total_mib} MiB`;const detail=document.createElement('small');detail.textContent=gpu.uuid;text.append(detail);check.onchange=()=>{const ids=new Set(input.value.split(',').map(v=>v.trim()).filter(Boolean));if(check.checked)ids.add(gpu.uuid);else ids.delete(gpu.uuid);input.value=[...ids].join(', ');};label.append(check,text);box.append(label);}}
+  try{
+   const devices=await api('/gpus');if(!devices.length)return;
+   for(const gpu of devices){
+    const label=document.createElement('label');label.className='gpu gpu-rich';
+    const check=document.createElement('input');check.type='checkbox';
+    const selected=input.value.split(',').map(v=>v.trim()).includes(gpu.uuid);
+    check.checked=selected;
+    label.classList.toggle('is-selected',selected);
+    const pct=gpu.total_mib>0?Math.min(100,Math.round(gpu.used_mib/gpu.total_mib*100)):0;
+    const freeGib=gpu.total_mib>0?Math.max(0,(gpu.total_mib-gpu.used_mib)/1024).toFixed(1):'—';
+    const body=document.createElement('span');body.className='gpu-body';
+    const top=document.createElement('div');top.className='gpu-top';
+    const title=document.createElement('strong');title.textContent=gpu.name;
+    const mem=document.createElement('span');mem.className='gpu-mem';
+    mem.textContent=`${(gpu.used_mib/1024).toFixed(1)} / ${(gpu.total_mib/1024).toFixed(1)} GiB · 可用 ${freeGib} GiB`;
+    top.append(title,mem);
+    const bar=document.createElement('progress');bar.max=100;bar.value=pct;bar.className='gpu-vram-bar';
+    if(pct>=85)bar.dataset.level='danger';else if(pct>=50)bar.dataset.level='warn';
+    bar.setAttribute('aria-label',gpu.name+' 显存占用');
+    const detail=document.createElement('small');detail.textContent=gpu.uuid;
+    body.append(top,bar,detail);
+    check.onchange=()=>{
+     const ids=new Set(input.value.split(',').map(v=>v.trim()).filter(Boolean));
+     if(check.checked)ids.add(gpu.uuid);else ids.delete(gpu.uuid);
+     input.value=[...ids].join(', ');
+     label.classList.toggle('is-selected',check.checked);
+    };
+    label.append(check,body);box.append(label);
+   }
+  }
   catch(e){box.dataset.unavailable='true';box.hidden=$('record-form').elements.mode.value==='external'||($('record-form').elements.mode.value==='native'&&!input.value);box.textContent='NVIDIA GPU 检测不可用：'+e.message;}
  }
 

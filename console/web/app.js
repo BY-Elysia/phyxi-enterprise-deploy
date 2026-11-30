@@ -563,6 +563,23 @@ const apiDetail=v.health?.available?'模型接口可用':v.health?.available===f
 const method=current.engine==='llama_cpu'?'本机 llama.cpp':(current.native_binary||(!a&&r?.data.mode==='native'))?'本机 vLLM':'Docker 容器';
 grid.append(metricCard('模型服务',state,v.runtime_state==='unconfirmed'&&a?'上次启动的进程仍待核对':apiDetail||a?.model_name||''),metricCard('启动方式',method,current.native_binary||''),metricCard('计算资源',current.engine==='llama_cpu'?'CPU':method==='本机 vLLM'&&!current.gpu_uuids?.length?'由 vLLM 选择':(current.gpu_uuids?.length||0)+' 张 GPU',(current.gpu_uuids||[]).join(' · ')));
 box.append(grid);
+const topology=document.createElement('nav');topology.className='deploy-topology';topology.setAttribute('aria-label','部署依赖链路');
+const topoNode=(tag,titleText,subText,href)=>{
+ const node=href?document.createElement('a'):document.createElement('div');
+ node.className='deploy-topo-node';if(href)node.href=href;
+ const k=document.createElement('span');k.textContent=tag;
+ const strong=document.createElement('strong');strong.textContent=titleText;
+ const small=document.createElement('small');small.textContent=subText;
+ node.append(k,strong,small);return node;
+};
+const modelId=r?.data.model,imageId=r?.data.image,runtimeId=r?.data.runtime;
+const portVal=current.port||r?.data.port;
+topology.append(
+ topoNode('模型权重',name('models',modelId),d?.model_name||catalog.models?.[modelId]?.data.model_name||'点击查看权重',modelId?'#models/'+encodeURIComponent(modelId):''),
+ topoNode('推理配置',name('runtimes',runtimeId),method+(imageId?' · '+name('images',imageId):''),runtimeId?'#runtimes/'+encodeURIComponent(runtimeId):''),
+ topoNode('服务监听',portVal?`http://127.0.0.1:${portVal}/v1`:'未配置端口',a?(v.health?.available?'健康检查通过':'运行中'):'待启动',''),
+);
+box.append(topology);
 if(v.can_restore)box.append(button('恢复上一版',()=>submit('restore','deployments',id)));
 if(recent){
  const jobLine=document.createElement('p');jobLine.className='check-feedback';jobLine.textContent=actionNames[recent.action]+' · '+recent.step+' ';
@@ -570,14 +587,62 @@ if(recent){
 }
 if(v.preparation_error){const issue=document.createElement('p');issue.className='check-feedback check-failed';issue.textContent=v.preparation_error;box.append(issue);}
 const groups=document.createElement('div');groups.className='parameter-grid';groups.append(parameterSection('关联配置',[['模型权重',name('models',r?.data.model)],...(method==='Docker 容器'?[['推理引擎镜像',name('images',r?.data.image)]]:[]),['推理参数方案',name('runtimes',r?.data.runtime)],['配置修订号',String(r?.revision||1)]]));if(d){const rows=keys=>keys.map(k=>[k==='gpu_memory_utilization'&&d.engine==='lmdeploy'?'KV 缓存占空闲显存比例':parameterLabels[k],parameterValue(k,d[k])]);groups.append(parameterSection('服务与模型',rows(['model_name','model_path','port'])));groups.append(parameterSection('推理参数',rows(['max_model_len','max_num_seqs',...(d.engine==='llama_cpu'?[]:['gpu_memory_utilization','tensor_parallel','gpu_uuids'])])));if(d.engine==='vllm'&&vllmRows(d.vllm,presets.vllm_parameters||[]).length)groups.append(parameterSection('vLLM 高级与扩展参数',vllmRows(d.vllm,presets.vllm_parameters||[])));groups.append(parameterSection('解析与验收',rows(['tool_parser','reasoning_parser','verify_code','verify_tools','verify_images'])));}
-const changes=document.createElement('section');changes.className='parameter-section section';const heading=document.createElement('h3');heading.textContent='待应用变更';changes.append(heading);if(!a||!v.changes.length){const p=document.createElement('p');p.className='hint';p.textContent=a?'当前草稿与运行配置一致。':'当前没有运行中的实例；下次启动将使用上方配置。';changes.append(p);}else{const table=document.createElement('table');table.className='parameter-table';const header=table.createTHead().insertRow();for(const label of ['参数','当前运行值','待应用值']){const th=document.createElement('th');th.textContent=label;header.append(th);}const body=table.createTBody();for(const c of v.changes){const row=body.insertRow();for(const text of [parameterLabels[c.field]||c.field,parameterValue(c.field,c.running),parameterValue(c.field,c.draft)])row.insertCell().textContent=text;}changes.append(table);}box.append(changes);
+const changes=document.createElement('section');changes.className='parameter-section section';const heading=document.createElement('h3');heading.textContent='待应用变更';changes.append(heading);if(!a||!v.changes.length){const p=document.createElement('p');p.className='hint';p.textContent=a?'当前草稿与运行配置一致。':'当前没有运行中的实例；下次启动将使用上方配置。';changes.append(p);}else{const table=document.createElement('table');table.className='parameter-table diff-table';const header=table.createTHead().insertRow();for(const label of ['参数','当前运行值','待应用值']){const th=document.createElement('th');th.textContent=label;header.append(th);}const body=table.createTBody();for(const c of v.changes){const row=body.insertRow();row.insertCell().textContent=parameterLabels[c.field]||c.field;const oldCell=row.insertCell(),oldPill=document.createElement('span');oldPill.className='diff-old';oldPill.textContent=parameterValue(c.field,c.running);oldCell.append(oldPill);const newCell=row.insertCell(),newPill=document.createElement('span');newPill.className='diff-new';newPill.textContent=parameterValue(c.field,c.draft);newCell.append(newPill);}changes.append(table);}box.append(changes);
 const details=document.createElement('details');details.className='parameter-section section';details.open=!!expanded;const title=document.createElement('summary');title.textContent='部署配置详情';details.append(title,groups);if(d?.image)details.append(parameterSection('待部署镜像',[['本地镜像 ID',d.image]]));if(a)details.append(parameterSection('当前运行快照',Object.keys(parameterLabels).filter(k=>k in a).map(k=>[parameterLabels[k],parameterValue(k,a[k])])));else{const p=document.createElement('p');p.className='hint';p.textContent='尚无运行配置快照。';details.append(p);}box.append(details);return v;}
 
 async function checkDeployment(id,trigger){if(trigger.disabled)return;trigger.disabled=true;trigger.textContent='正在检查…';const result=$('deployment-check-result');result.hidden=false;result.className='check-feedback';result.textContent='正在检查配置组合并对比运行快照…';try{const v=await deploymentDetails(id);if(!v||view!=='deployments'||detailId!==id)return;result.className='check-feedback '+(v.preparation_error?'check-failed':'check-passed');result.textContent=v.preparation_error?'检查未通过：'+v.preparation_error:!v.running?'配置组合检查完成：当前无运行实例。启动时仍会检查权重、GPU 和服务健康。':v.changes.length?`检查完成：发现 ${v.changes.length} 项未应用变更，请查看下方“待应用变更”表格。`:'检查完成：当前草稿与运行配置一致。';result.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){if(view==='deployments'&&detailId===id){result.className='check-feedback check-failed';result.textContent='检查失败：'+e.message;}}finally{trigger.disabled=false;trigger.textContent='检查配置组合与变更';}}
 
 function dataTable(headers,rows){const table=document.createElement('table');table.className='parameter-table';const head=table.createTHead().insertRow();for(const title of headers){const th=document.createElement('th');th.textContent=title;head.append(th);}const body=table.createTBody();for(const values of rows){const row=body.insertRow();for(const value of values)row.insertCell().textContent=String(value??'—');}return table;}
 $('refresh-reports').onclick=safe(()=>Promise.all([checkAcceptance(),renderReports()]));
-async function renderReports(){const box=$('reports'),trigger=$('refresh-reports');trigger.disabled=true;box.replaceChildren(emptyState('正在读取验收记录',''));try{const data=await api('/reports');if(view!=='reports')return;box.replaceChildren();const report=data.verification;if(report&&Object.keys(report).length){const card=document.createElement('section');card.className='panel report-card';const head=document.createElement('div');head.className='heading';const h=document.createElement('h2');h.textContent='最近一次验收';const badge=document.createElement('span');badge.className='state '+(report.passed?'succeeded':'failed');badge.textContent=report.passed?'验收通过':'验收未通过';head.append(h,badge);card.append(head,parameterSection('验收对象',[['服务模型',report.model_config?.model_name||'未记录'],['入口',report.via_gateway?'网关':'模型接口'],['耗时',report.elapsed_ms!=null?report.elapsed_ms+' ms':'未记录']]));if(report.error){const p=document.createElement('p');p.className='check-feedback check-failed';p.textContent=report.error;card.append(p);}if(report.cases?.length)card.append(dataTable(['验收项目','结果'],report.cases.map(c=>[c.name,c.passed?'通过':'未通过'])));box.append(card);}else box.append(emptyState('暂无验收结果','选择验收对象后运行验收。'));const releases=Array.isArray(data.releases)?data.releases:[];const panel=document.createElement('section');panel.className='panel section';const h=document.createElement('h2');h.textContent='发布历史';panel.append(h);if(!releases.length)panel.append(emptyState('尚无发布版本','通过网关验收后可记录发布版本。'));for(const release of releases){const details=document.createElement('details');details.className='release-card';const title=document.createElement('summary');title.textContent=(release.model?.model_name||'模型服务')+' · '+formatTime(release.created_unix);details.append(title,parameterSection('发布信息',[['网关',release.gateway?.domain||'未记录'],['配置对象',release.composition?.name||'未记录'],['材料目录',release.export_directory||'未记录'],['记录 ID',release.id]]));panel.append(details);}box.append(panel);}catch(e){box.replaceChildren(emptyState('无法读取验收记录',e.message+'；请点击“刷新记录”重试。'));}finally{trigger.disabled=false;}}
+async function renderReports(){
+ const box=$('reports'),trigger=$('refresh-reports');trigger.disabled=true;box.replaceChildren(emptyState('正在读取验收记录',''));
+ try{
+  const data=await api('/reports');if(view!=='reports')return;box.replaceChildren();
+  const report=data.verification;
+  if(report&&Object.keys(report).length){
+   const card=document.createElement('section');card.className='panel report-card';
+   const head=document.createElement('div');head.className='heading';
+   const h=document.createElement('h2');h.textContent='最近一次验收';
+   const badge=document.createElement('span');badge.className='state '+(report.passed?'succeeded':'failed');badge.textContent=report.passed?'验收通过':'验收未通过';
+   head.append(h,badge);
+   card.append(head,parameterSection('验收对象',[['服务模型',report.model_config?.model_name||'未记录'],['入口',report.via_gateway?'网关':'模型接口'],['耗时',report.elapsed_ms!=null?report.elapsed_ms+' ms':'未记录']]));
+   if(report.error){const p=document.createElement('p');p.className='check-feedback check-failed';p.textContent=report.error;card.append(p);}
+   if(report.cases?.length){
+    const passedCount=report.cases.filter(c=>c.passed).length,totalCount=report.cases.length;
+    const summaryBar=document.createElement('div');summaryBar.className='report-pass-summary';
+    const summaryText=document.createElement('span');summaryText.textContent=`用例通过率：${passedCount} / ${totalCount} (${Math.round(passedCount/totalCount*100)}%)`;
+    const bar=document.createElement('progress');bar.max=totalCount;bar.value=passedCount;bar.dataset.state=passedCount===totalCount?'ok':'failed';bar.setAttribute('aria-label','验收通过率');
+    summaryBar.append(summaryText,bar);card.append(summaryBar);
+    const tbl=document.createElement('table');tbl.className='parameter-table report-cases-table';
+    const thRow=tbl.createTHead().insertRow();for(const t of ['验收项目','结果']){const th=document.createElement('th');th.textContent=t;thRow.append(th);}
+    const tb=tbl.createTBody();
+    for(const c of report.cases){
+     const tr=tb.insertRow();tr.insertCell().textContent=c.name;
+     const pill=document.createElement('span');pill.className='state '+(c.passed?'succeeded':'failed');pill.textContent=c.passed?'✓ 通过':'✕ 未通过';
+     tr.insertCell().append(pill);
+    }
+    card.append(tbl);
+   }
+   box.append(card);
+  }else box.append(emptyState('暂无验收结果','选择验收对象后运行验收。'));
+  const releases=Array.isArray(data.releases)?data.releases:[];
+  const panel=document.createElement('section');panel.className='panel section';
+  const h=document.createElement('h2');h.textContent='发布历史';panel.append(h);
+  if(!releases.length)panel.append(emptyState('尚无发布版本','通过网关验收后可记录发布版本。'));
+  for(const release of releases){
+   const details=document.createElement('details');details.className='release-card';
+   const title=document.createElement('summary');title.className='release-summary';
+   const nameSpan=document.createElement('strong');nameSpan.textContent=release.model?.model_name||'模型服务';
+   const domainPill=document.createElement('span');domainPill.className='release-pill';domainPill.textContent=release.gateway?.domain||'网关';
+   const timeSpan=document.createElement('small');timeSpan.textContent=formatTime(release.created_unix);
+   title.append(nameSpan,domainPill,timeSpan);
+   details.append(title,parameterSection('发布信息',[['网关',release.gateway?.domain||'未记录'],['配置对象',release.composition?.name||'未记录'],['材料目录',release.export_directory||'未记录'],['记录 ID',release.id]]));
+   panel.append(details);
+  }
+  box.append(panel);
+ }catch(e){box.replaceChildren(emptyState('无法读取验收记录',e.message+'；请点击“刷新记录”重试。'));}
+ finally{trigger.disabled=false;}
+}
 
 function renderServiceSettings(s){managedServices=!!s.managed;$('managed-services').hidden=!s.managed;if(!s.managed)return;const ready=s.components.length>0&&s.components.every(c=>c.state==='running');const absent=s.components.every(c=>c.state==='absent');$('access-ready-state').textContent=ready?'访问服务已准备 · 业务入口需单独启用':absent?'尚未准备':'需要恢复或检查访问服务';$('services-start').textContent=ready?'检查 / 恢复服务':absent?'准备网关服务':'恢复网关服务';$('service-status').replaceChildren(...s.components.map(c=>metricCard(c.name,instanceState(c.state),c.detail||('容器 · '+c.container))));}
 $('services-start').onclick=safe(()=>submit('services_start'));$('services-stop').onclick=safe(()=>submit('services_stop'));
@@ -626,8 +691,29 @@ async function gatewayWorkflow(id){
  const toggle=button(s.running?'停止网关':'启动网关',()=>submit(s.running?'gateway_stop':'gateway_start','gateways',id));
  const blocked=s.running?(s.busy?'有任务正在执行':''):gatewayStartBlock(s);
  toggle.disabled=Boolean(blocked);toggle.title=blocked;toggle.className=s.running?'quiet danger':'primary';header.prepend(toggle);
+ const stepper=document.createElement('ol');stepper.className='gateway-stepper';stepper.setAttribute('aria-label','网关上线步骤');
+ const stepStates=[
+  ['配置证书',Boolean(s.certificate_ready)],
+  ['模型就绪',!s.deployment||Boolean(s.model_ready)],
+  ['准备网关服务',Boolean(s.services_ready)],
+  ['启动并生效',Boolean(s.running&&!s.changed)],
+ ];
+ let activeFound=false;
+ stepStates.forEach(([stepLabel,done],idx)=>{
+  const li=document.createElement('li');
+  const statusKey=done?'done':!activeFound?(activeFound=true,'active'):'todo';
+  li.dataset.step=statusKey;
+  const num=document.createElement('span');num.className='gateway-step-num';num.setAttribute('aria-hidden','true');num.textContent=done?'✓':String(idx+1);
+  const txt=document.createElement('span');txt.textContent=stepLabel;
+  li.append(num,txt);stepper.append(li);
+ });
  const cards=document.createElement('div');cards.className='gateway-status-grid';
- for(const [label,value] of [['证书',s.certificate_ready?(s.self_signed?'本地测试证书':'校验通过'):'待配置'],['关联模型',!s.deployment?'由 API 项目指定':s.model_error?'状态未知':s.model_ready?'运行中':'未运行'],['网关',s.running?'运行中':'未启动'],['配置',s.running?(s.changed?'有新配置尚未生效':'已生效'):'等待启用']]){const card=document.createElement('div');const title=document.createElement('small');title.textContent=label;const strong=document.createElement('strong');strong.textContent=value;card.append(title,strong);cards.append(card);}
+ for(const [label,value,tone] of [
+  ['证书',s.certificate_ready?(s.self_signed?'本地测试证书':'校验通过'):'待配置',s.certificate_ready?'ok':'warn'],
+  ['关联模型',!s.deployment?'由 API 项目指定':s.model_error?'状态未知':s.model_ready?'运行中':'未运行',!s.deployment?'neutral':s.model_error?'error':s.model_ready?'ok':'warn'],
+  ['网关',s.running?'运行中':'未启动',s.running?'ok':'neutral'],
+  ['配置',s.running?(s.changed?'有新配置尚未生效':'已生效'):'等待启用',s.running?(s.changed?'warn':'ok'):'neutral'],
+ ]){const card=document.createElement('div');card.dataset.tone=tone;const title=document.createElement('small');title.textContent=label;const strong=document.createElement('strong');strong.textContent=value;card.append(title,strong);cards.append(card);}
  let title,description,label,action;
  if(s.busy){title='正在执行任务';description='任务结束后会自动更新状态。';}
  else if(!s.certificate_ready){title=s.impact?.kind==='certificate_reissue'?'需要重新签发证书':'先配置证书';description=s.impact?.certificate_message||s.certificate_error||'可导入 Let’s Encrypt 签发的证书，或使用已有 CA。';label=s.impact?.kind==='certificate_reissue'?'重新申请 / 导入证书':'配置证书';action=()=>certificates.open(id);}
@@ -640,7 +726,7 @@ async function gatewayWorkflow(id){
  else if(!s.deployment){title='模型 API 入口已启动';description='在 API 项目中选择实例并创建团队。';label='查看 API 项目';action=()=>showView('workspaces');}
  else {title='网关已启动';description='当前配置已生效。可测试鉴权、模型调用和流式响应。';label='前往验收';action=()=>showView('reports/gateways/'+encodeURIComponent(id));}
  const next=document.createElement('div');next.className='gateway-next';const words=document.createElement('div');const h=document.createElement('h3');h.textContent=title;const p=document.createElement('p');p.textContent=description;words.append(h,p);next.append(words);if(action){const b=button(label,action);b.className='primary';next.append(b);}
- root.replaceChildren(...(detailPage==='configuration'?[gatewayConfiguration(id),next]:[cards,next]));if(s.impact&&detailPage==='configuration'){const impact=document.createElement('section');impact.className='gateway-impact';impact.setAttribute('aria-label','配置生效说明');const h=document.createElement('h4');h.textContent=s.impact.title;const cert=document.createElement('p');cert.textContent=s.impact.certificate_message;const application=document.createElement('p');application.textContent=s.impact.application_message;if(s.impact.title!==title)impact.append(h);if(s.impact.certificate_message!==description)impact.append(cert);if(s.impact.application_message!==description)impact.append(application);if(s.impact.model_message){const model=document.createElement('p');model.textContent=s.impact.model_message;impact.append(model);}if(s.impact.changes?.length){const changed=document.createElement('p');changed.textContent='与运行配置不同：'+s.impact.changes.join('、');impact.append(changed);}root.append(impact);}
+ root.replaceChildren(...(detailPage==='configuration'?[gatewayConfiguration(id),next]:[stepper,cards,next]));if(s.impact&&detailPage==='configuration'){const impact=document.createElement('section');impact.className='gateway-impact';impact.setAttribute('aria-label','配置生效说明');const h=document.createElement('h4');h.textContent=s.impact.title;const cert=document.createElement('p');cert.textContent=s.impact.certificate_message;const application=document.createElement('p');application.textContent=s.impact.application_message;if(s.impact.title!==title)impact.append(h);if(s.impact.certificate_message!==description)impact.append(cert);if(s.impact.application_message!==description)impact.append(application);if(s.impact.model_message){const model=document.createElement('p');model.textContent=s.impact.model_message;impact.append(model);}if(s.impact.changes?.length){const changed=document.createElement('p');changed.textContent='与运行配置不同：'+s.impact.changes.join('、');impact.append(changed);}root.append(impact);}
 
 }
 function managementSettings(){const panel=$('management-settings');panel.hidden=!managedServices;if(!managedServices)return;const select=$('management-gateway'),previous=select.value;select.replaceChildren();for(const [id,r]of Object.entries(catalog.gateways||{})){if(r.data.config.tls_mode!=='enterprise')continue;const option=document.createElement('option');option.value=id;option.textContent=r.name+' · '+r.data.config.domain;select.append(option);}if([...select.options].some(o=>o.value===previous))select.value=previous;$('management-enable').disabled=!select.value;$('management-disable').disabled=!select.value;}
@@ -743,38 +829,91 @@ function renderWorkspace(id){
  if(detailPage==='trial'){
   const instanceId=r.data.deployment||catalog.gateways[r.data.gateway]?.data.deployment;
   const trialPanel=document.createElement('section');trialPanel.className='project-panel trial-panel';
+  const head=document.createElement('header');
   const heading=document.createElement('h3');heading.textContent='模型试跑';
-  const target=document.createElement('p'),state=document.createElement('span');
-  target.textContent=name('deployments',instanceId)+' · ';target.append(state);
+  const state=document.createElement('span');state.className='trial-status-pill';
+  head.append(heading,state);
+  const target=document.createElement('p');target.className='trial-target';
+  target.textContent='目标实例：'+name('deployments',instanceId);
+  const starters=document.createElement('div');starters.className='trial-starters';starters.setAttribute('role','group');starters.setAttribute('aria-label','快捷试跑问题');
   const prompt=document.createElement('textarea'),out=document.createElement('div');
-  prompt.rows=5;prompt.placeholder='输入要发送给模型的问题…';prompt.setAttribute('aria-label','试跑问题');out.setAttribute('role','status');
+  prompt.rows=4;prompt.placeholder='输入要发送给模型的问题…（Enter 发送，Shift+Enter 换行）';prompt.setAttribute('aria-label','试跑问题');
+  out.className='trial-thread';out.setAttribute('role','status');
+  for(const sample of ['请用三句话介绍你自己。','用 Python 写一个快速排序函数并附简短注释。','请返回 JSON 格式的三个中国城市及其简称。']){
+   const chip=document.createElement('button');chip.type='button';chip.className='trial-starter-chip';chip.textContent=sample;
+   chip.onclick=()=>{prompt.value=sample;updateTrial();prompt.focus();};
+   starters.append(chip);
+  }
   const trial=button('发送',async()=>{
    const question=prompt.value.trim();if(!question)return;
-   trial.disabled=true;prompt.readOnly=true;out.textContent='等待模型回复…';
+   trial.disabled=true;prompt.readOnly=true;
+   const startedAt=performance.now();
+   const userTurn=document.createElement('div');userTurn.className='trial-bubble is-user';
+   const userLabel=document.createElement('small');userLabel.textContent='提问';
+   const userText=document.createElement('p');userText.textContent=question;
+   userTurn.append(userLabel,userText);
+   const pendingTurn=document.createElement('div');pendingTurn.className='trial-bubble is-assistant is-pending';
+   pendingTurn.textContent='等待模型回复…';
+   out.replaceChildren(userTurn,pendingTurn);
    try{
     const path='/workspaces/'+encodeURIComponent(id)+'/preview';
     const {job,request}=await api(path,{method:'POST',body:JSON.stringify({prompt:question})});
     while(out.isConnected){
      const data=await api(path+'/'+job);
      if(data.status!=='running'){
-      const answer=document.createElement('p');answer.textContent=data.result?.choices?.[0]?.message?.content||data.detail;
+      const elapsedSec=((performance.now()-startedAt)/1000).toFixed(2);
+      const replyText=data.result?.choices?.[0]?.message?.content||data.detail;
+      const assistantTurn=document.createElement('div');assistantTurn.className='trial-bubble is-assistant';
+      const meta=document.createElement('div');meta.className='trial-bubble-meta';
+      const roleTag=document.createElement('small');roleTag.textContent='模型回复 · '+elapsedSec+' s';
+      meta.append(roleTag);
+      const usage=data.result?.usage;
+      if(usage&&Number.isFinite(usage.total_tokens)){
+       const tok=document.createElement('small');tok.textContent=`Tokens ${usage.prompt_tokens??0} + ${usage.completion_tokens??0} = ${usage.total_tokens}`;
+       meta.append(tok);
+      }
+      const copyReply=document.createElement('button');copyReply.type='button';copyReply.className='quiet copy-btn';copyReply.textContent='复制回复';
+      copyReply.onclick=async()=>{
+       try{await navigator.clipboard.writeText(String(replyText||''));copyReply.dataset.copied='true';copyReply.textContent='已复制';setTimeout(()=>{if(copyReply.isConnected){delete copyReply.dataset.copied;copyReply.textContent='复制回复';}},1600);}catch{}
+      };
+      meta.append(copyReply);
+      const answer=document.createElement('p');answer.textContent=replyText;
       const details=document.createElement('details'),summary=document.createElement('summary'),raw=document.createElement('pre');
-      summary.textContent='请求与响应';raw.textContent=JSON.stringify({request,response:data.result||data.detail},null,2);details.append(summary,raw);out.replaceChildren(answer,details);break;
+      summary.textContent='请求与响应';raw.textContent=JSON.stringify({request,response:data.result||data.detail},null,2);details.append(summary,raw);
+      assistantTurn.append(meta,answer,details);
+      out.replaceChildren(userTurn,assistantTurn);
+      break;
      }
      await new Promise(resolve=>setTimeout(resolve,1000));
     }
    }catch(e){out.textContent=e.message;}finally{prompt.readOnly=false;updateTrial();}
   });
   trial.className='primary';
+  // IME-safe Enter-to-submit (with Safari keyCode 229 fallback); Shift+Enter inserts newline.
+  prompt.addEventListener('keydown',event=>{
+   if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){
+    event.preventDefault();
+    if(!trial.disabled)trial.click();
+    return;
+   }
+   if(event.key==='Enter'&&!event.shiftKey){
+    event.preventDefault();
+    if(event.isComposing||event.keyCode===229)return;
+    if(!trial.disabled)trial.click();
+   }
+  });
   function updateTrial(){
    const known=Boolean(runtime.state && runtime.state!=='unknown');
    const ready=runtime.state==='running' && runtime.composition?.id===instanceId;
    state.textContent=ready?'使用已保存的请求参数':known?'关联实例未运行':'实例状态待确认';
+   state.dataset.ready=String(ready);
    trial.disabled=prompt.readOnly || !prompt.value.trim() || (known && !ready);
   }
   prompt.oninput=updateTrial;trialPanel.addEventListener('runtime-update',updateTrial);updateTrial();
-  const footer=document.createElement('div');footer.className='actions';footer.append(trial);trialPanel.append(heading,target,prompt,footer,out);box.append(trialPanel);
-
+  const footer=document.createElement('div');footer.className='actions trial-footer';
+  const shortcutHint=document.createElement('small');shortcutHint.className='hint';shortcutHint.textContent='Enter 发送 · Shift+Enter 换行';
+  footer.append(shortcutHint,trial);
+  trialPanel.append(head,target,starters,prompt,footer,out);box.append(trialPanel);
  }
 
 }

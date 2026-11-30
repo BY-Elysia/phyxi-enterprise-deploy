@@ -3,7 +3,12 @@ export function createCertificateEditor({api, getGateway, isActive, showView, co
   let certificateTarget = null;
   let certificateRequest = null;
 
-  function renderCertificateStatus(status){$('certificate-status').textContent=status.configured?(status.valid?'当前配置证书校验通过':'当前配置证书校验失败：'+status.error):'尚未配置证书。请选择证书来源。';$('certificate-details').textContent=status.details||'暂无证书信息';}
+  function renderCertificateStatus(status){
+   const box=$('certificate-status');
+   box.textContent=status.configured?(status.valid?'当前配置证书校验通过':'当前配置证书校验失败：'+status.error):'尚未配置证书。请选择证书来源。';
+   box.dataset.state=status.configured?(status.valid?'valid':'invalid'):'empty';
+   $('certificate-details').textContent=status.details||'暂无证书信息';
+  }
   async function openCertificates(id){if(!isActive(id)){showView('gateways/'+encodeURIComponent(id)+'/certificates');return;}await loadCertificates(id);}
   async function loadCertificates(id){
    const r=getGateway(id);if(!r)return;const target={id,revision:r.revision};certificateTarget=target;certificateRequest=null;
@@ -24,6 +29,9 @@ export function createCertificateEditor({api, getGateway, isActive, showView, co
   }
   function certificateMode(){
    const mode=$('certificate-mode').value;
+   for(const btn of document.querySelectorAll('[data-cert-mode]')){
+    btn.setAttribute('aria-pressed',String(btn.dataset.certMode===mode));
+   }
    const publicCa=mode==='letsencrypt', useCsr=mode==='csr';
    $('public-ca-guide').hidden=!publicCa;
    $('csr-section').hidden=!useCsr;
@@ -35,6 +43,12 @@ export function createCertificateEditor({api, getGateway, isActive, showView, co
    }
   }
   $('certificate-mode').onchange=certificateMode;
+  for(const btn of document.querySelectorAll('[data-cert-mode]')){
+   btn.onclick=()=>{
+    $('certificate-mode').value=btn.dataset.certMode;
+    certificateMode();
+   };
+  }
   $('certificate-x').onclick=$('certificate-close').onclick=()=>{
    if(certificateTarget)showView('gateways/'+encodeURIComponent(certificateTarget.id));
   };
