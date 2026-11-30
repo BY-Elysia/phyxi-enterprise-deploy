@@ -98,7 +98,7 @@ export default function Models({ presets, records, formatBytes, onOpen, onChoose
   }
 
   return h(React.Fragment, null,
-    h(SectionHeading, { title: '选择适合你的模型', description: '官方来源预设，按需下载到服务器。支持按品牌、能力与显存规模筛选。' },
+    h(SectionHeading, { title: '模型广场' },
       h('button', { id: 'model-local', type: 'button', onClick: onImport }, '添加已有权重'),
       h('button', { id: 'model-custom', type: 'button', onClick: onCustom }, '＋ 自定义下载'),
     ),
@@ -148,7 +148,5 @@ export default function Models({ presets, records, formatBytes, onOpen, onChoose
         id: 'model-show-more', type: 'button', hidden: limit >= entries.length, onClick: () => setLimit(limit + pageSize),
       }, '显示更多模型'),
     ),
-    h('p', { className: 'model-catalog-note' },
-      'B 为十亿参数；规模按官方标称，MoE 另列激活参数。权重体积来自官方文件快照，显存参考未计入长上下文 KV 缓存。'),
   );
 }

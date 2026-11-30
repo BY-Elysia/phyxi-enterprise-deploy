@@ -71,7 +71,7 @@ function EngineCard({ preset, records, onChoose, onOpen }) {
 
 export default function Images({ presets, records, onChoose, onOpen, onSettings, onDetect, onCustom }) {
   return h(React.Fragment, null,
-    h(SectionHeading, { title: '选择推理后端', description: '精选官方镜像摘要，按需下载或检测服务器本地已有镜像。' },
+    h(SectionHeading, { title: '推理后端镜像' },
       h('button', { id: 'image-market-settings', type: 'button', onClick: onSettings }, '下载来源设置'),
       h('button', { id: 'image-local', type: 'button', onClick: onDetect }, '检测已有镜像'),
       h('button', { id: 'image-custom', type: 'button', onClick: onCustom }, '＋ 自定义镜像'),
@@ -79,7 +79,5 @@ export default function Images({ presets, records, onChoose, onOpen, onSettings,
     h('div', { id: 'image-cards', className: 'model-card-grid engine-card-grid' },
       presets.map(preset => h(EngineCard, { key: preset.id, preset, records, onChoose, onOpen })),
     ),
-    h('p', { className: 'model-catalog-note' },
-      '预设固定为官方镜像摘要，保存不会下载或重启服务。平台为 Linux NVIDIA GPU，需按所选版本核对驱动与模型支持。'),
   );
 }

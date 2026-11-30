@@ -2305,13 +2305,17 @@ a.detail-link-row:hover {
 }
 .project-detail .published-model .portal-link,
 .docs-tools > a {
-  background: #0a1a3a;
+  background: #2563eb;
+  border: 1px solid #2563eb;
+  border-radius: 7px;
   color: #fff;
-  transition: background-color 150ms ease-out;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out;
 }
 .project-detail .published-model .portal-link:hover,
 .docs-tools > a:hover {
-  background: #cb4b16;
+  background: #1d4ed8;
+  border-color: #1d4ed8;
   color: #fff;
 }
 
@@ -2322,12 +2326,21 @@ a.detail-link-row:hover {
 #log-levels button {
   font-size: 12.5px;
   padding: 4px 11px;
+  height: auto;
   border-radius: 999px;
   border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
   color: #526277;
 }
+#log-levels button:hover {
+  background: #eef2f6;
+  border-color: transparent;
+  color: #0f172a;
+}
 #log-levels button[aria-pressed="true"] {
-  background: #0a1a3a;
+  background: #2563eb;
+  border-color: #2563eb;
   color: #fff;
 }
 .log-stream { font-size: 12.5px; line-height: 1.65; }
@@ -2362,17 +2375,204 @@ a.detail-link-row:hover {
 #editor select {
   min-height: 36px;
   font-size: 13.5px;
+  border-radius: 7px;
+}
+
+/* 7. Refined Global Button System & Clean Borderless Detail Toolbar */
+.deployment-detail #selection-panel > .heading {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  align-items: center;
+  min-height: 36px;
+}
+.deployment-detail #selected-info {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 4px 10px;
   border-radius: 6px;
+  background: #eef2f6;
+  color: #475569;
+  font: 500 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-button.primary {
-  background: #0a1a3a;
-  border-color: #0a1a3a;
-  color: #fff;
-  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+.deployment-detail #selected-info:empty { display: none; }
+#selected-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-button.primary:hover:not(:disabled) {
-  background: #172e5c;
-  border-color: #172e5c;
+#selected-actions .primary { order: 10; }
+#selected-actions .danger { order: 9; }
+
+button:not(.nav-item):not(.back-link):not(.notice-close):not(.mode-card):not(.ops-kpi-pill):not(.job):not(.trial-starter-chip):not(.monitor-chart-trigger):not(.copy-btn):not(.member-action) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 1px solid #d4dae3;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out, box-shadow 140ms ease-out;
+}
+button:not(.nav-item):not(.back-link):not(.notice-close):not(.mode-card):not(.ops-kpi-pill):not(.job):not(.trial-starter-chip):not(.monitor-chart-trigger):not(.copy-btn):not(.member-action):hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+button.primary,
+button.model-choose,
+.detail-hero-action.primary-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 16px;
+  border-radius: 7px;
+  background: #2563eb;
+  border: 1px solid #2563eb;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.3;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, box-shadow 140ms ease-out;
+}
+button.primary:hover:not(:disabled),
+button.model-choose:hover:not(:disabled),
+.detail-hero-action.primary-link:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+}
+button.primary:active:not(:disabled),
+button.model-choose:active:not(:disabled) {
+  background: #1e40af;
+  border-color: #1e40af;
+}
+button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: #475569;
+  box-shadow: none;
+}
+button.quiet:hover:not(:disabled) {
+  background: #eef2f6;
+  border-color: transparent;
+  color: #0f172a;
+}
+button.danger,
+button.quiet.danger {
+  color: #dc2626;
+}
+button.danger:hover:not(:disabled),
+button.quiet.danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+button.danger-solid {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(220, 38, 38, 0.2);
+}
+button.danger-solid:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+/* Keep tab bar & icon toolbar buttons unboxed */
+.page-tabs button:not(#storage-open),
+.log-tools > button,
+#close-editor,
+#confirm-close,
+#request-close {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.page-tabs button:not(#storage-open) {
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  padding: 10px 2px 12px !important;
+  min-height: 0 !important;
+}
+.page-tabs button[aria-pressed="true"]:not(#storage-open) {
+  border-bottom-color: #cb4b16 !important;
+}
+#editor .asset-source-tabs button {
+  padding: 7px 14px !important;
+  border-bottom: 0 !important;
+  border-radius: 6px !important;
+}
+#editor .asset-source-tabs button[aria-pressed="true"] {
+  background: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12) !important;
+}
+.log-chart-track button {
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+.model-path-current button,
+.model-path-entries button {
+  min-height: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.usage-legend button {
+  min-height: 0 !important;
+  padding: 4px 8px !important;
+  box-shadow: none !important;
+}
+th button,
+.engine-scrub-reset {
+  min-height: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+#log-levels button {
+  min-height: 26px !important;
+  padding: 4px 11px !important;
+  border-radius: 999px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #526277 !important;
+  font-size: 12.5px !important;
+}
+#log-levels button:hover {
+  background: #eef2f6 !important;
+  color: #0f172a !important;
+}
+#log-levels button[aria-pressed="true"] {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+.generation-preset-btn {
+  min-height: 30px !important;
+  padding: 4px 12px !important;
+  font-size: 12.5px !important;
 }
 
 @media (max-width: 960px) {

@@ -194,10 +194,7 @@ export function requestSettings(root, record, save, docsHref) {
   const form = element("form");
   form.className = "request-settings project-panel";
   const heading = element("h3", "请求默认值");
-  const note = element(
-    "p",
-    "留空使用模型服务默认值。发布后，这些参数会出现在接口示例和客户端配置中。",
-  );
+  const note = element("p", "留空沿用模型默认，发布后同步到接口示例。");
 
   const presetsBar = element("div");
   presetsBar.className = "generation-presets";
