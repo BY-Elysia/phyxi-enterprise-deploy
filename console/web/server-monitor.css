@@ -46,13 +46,13 @@
 #monitor-freshness[data-state=pending]::before { background: #8a94a3; }
 .monitor-host-strip button { font-size: 12px; }
 #environment-view #inspect {
-  color: var(--monitor-action);
-  border-color: #b6cee8;
+  color: #1c1917;
+  border-color: #d6d5cf;
   background: #fff;
 }
 #environment-view #inspect:hover {
-  background: #edf6ff;
-  border-color: var(--monitor-action);
+  background: #f6f5f2;
+  border-color: #a8a69e;
 }
 #environment-view > #host-platform { font-size: 10px; color: var(--monitor-muted); margin: 10px 0 0; }
 

@@ -313,9 +313,9 @@ export function createRecordEditor({
   const modeLabel=document.createElement('span');modeLabel.className='mode-selector-label';modeLabel.textContent='接入方式';
   const modeCards=document.createElement('div');modeCards.className='mode-card-grid';modeCards.setAttribute('role','group');modeCards.setAttribute('aria-label','选择接入方式');
   const modeSpecs=[
-   ['container','容器镜像','通过 Docker 运行 vLLM / SGLang / LMDeploy','container','#0284c7','#f0f9ff'],
-   ['native','本机 vLLM','直接托管本机已安装的 vLLM 进程','terminal','#d97706','#fffbeb'],
-   ['external','已有服务','登记已运行的 OpenAI 兼容服务地址','plug','#4f46e5','#eef2ff'],
+   ['container','容器镜像','通过 Docker 运行 vLLM / SGLang / LMDeploy','container','#1c1917','#f2f1ed'],
+   ['native','本机 vLLM','直接托管本机已安装的 vLLM 进程','terminal','#c2410c','#fff7ed'],
+   ['external','已有服务','登记已运行的 OpenAI 兼容服务地址','plug','#3f3f46','#f4f4f5'],
   ];
   const modeButtons=modeSpecs.map(([value,title,desc,iconName,color,bg])=>{
    const card=document.createElement('button');card.type='button';card.className='mode-card';card.dataset.modeValue=value;

@@ -41,20 +41,10 @@ const VECTOR_MARKS = {
   },
   // llama.cpp / CPU chip mark
   llama_cpu: {
-    color: '#4f46e5',
-    bg: '#eef2ff',
+    color: '#3f3f46',
+    bg: '#f4f4f5',
     paths: [
-      { d: 'M8 8h8v8H8zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3', stroke: '#4f46e5', width: 1.8 },
-    ],
-  },
-  // HuggingFace / SmolLM open-weights mark
-  smollm: {
-    color: '#d97706',
-    bg: '#fffbeb',
-    paths: [
-      { d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', stroke: '#d97706', width: 1.8 },
-      { d: 'M8.5 10.2h.01M15.5 10.2h.01', stroke: '#d97706', width: 2.6 },
-      { d: 'M8.5 14.2c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2', stroke: '#d97706', width: 1.8 },
+      { d: 'M8 8h8v8H8zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3', stroke: '#3f3f46', width: 1.8 },
     ],
   },
   // Meta / Llama infinity loop mark
@@ -75,10 +65,10 @@ const VECTOR_MARKS = {
   },
   // Gemma / sparkle mark
   gemma: {
-    color: '#2563eb',
-    bg: '#eff6ff',
+    color: '#4f46e5',
+    bg: '#eef2ff',
     paths: [
-      { d: 'M12 3c.6 4.7 4.3 8.4 9 9-4.7.6-8.4 4.3-9 9-.6-4.7-4.3-8.4-9-9 4.7-.6 8.4-4.3 9-9z', fill: '#2563eb', stroke: 'none' },
+      { d: 'M12 3c.6 4.7 4.3 8.4 9 9-4.7.6-8.4 4.3-9 9-.6-4.7-4.3-8.4-9-9 4.7-.6 8.4-4.3 9-9z', fill: '#4f46e5', stroke: 'none' },
     ],
   },
   // Docker / container mark
@@ -98,20 +88,21 @@ const VECTOR_MARKS = {
       { d: 'M9 12l2 2 4-4', stroke: '#059669', width: 1.9 },
     ],
   },
-  // API Project / Key-Code mark
+  // API Project / Developer Workspace mark (Claude Code / Codex style terminal window >_)
   workspace: {
-    color: '#2563eb',
-    bg: '#eff6ff',
+    color: '#1c1917',
+    bg: '#f2f1ed',
     paths: [
-      { d: 'M8 9l-3 3 3 3M16 9l3 3-3 3M13.5 7l-3 10', stroke: '#2563eb', width: 1.9 },
+      { d: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', stroke: '#1c1917', width: 1.7 },
+      { d: 'M7.5 9.5l3 2.5-3 2.5M12.5 14.5h4', stroke: '#cb4b16', width: 1.9 },
     ],
   },
   // Generic local model weights cube
   model: {
-    color: '#475569',
-    bg: '#f1f5f9',
+    color: '#3f3f46',
+    bg: '#f4f4f5',
     paths: [
-      { d: 'M12 3 4 7.5v9L12 21l8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12 4 7.5', stroke: '#475569', width: 1.7 },
+      { d: 'M12 3 4 7.5v9L12 21l8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12 4 7.5', stroke: '#3f3f46', width: 1.7 },
     ],
   },
 };
@@ -121,7 +112,6 @@ export function detectModelBrand(...hints) {
   for (const item of BRAND_LOGOS) {
     if (item.match.test(text)) return { type: 'image', src: item.src, label: item.label };
   }
-  if (/smollm|hugging/i.test(text)) return { type: 'vector', key: 'smollm', ...VECTOR_MARKS.smollm };
   if (/llama|meta-llama/i.test(text)) return { type: 'vector', key: 'llama', ...VECTOR_MARKS.llama };
   if (/mistral|mixtral/i.test(text)) return { type: 'vector', key: 'mistral', ...VECTOR_MARKS.mistral };
   if (/gemma/i.test(text)) return { type: 'vector', key: 'gemma', ...VECTOR_MARKS.gemma };
@@ -157,11 +147,7 @@ export function resourceIconSpec(kind, record, catalog) {
     return { type: 'vector', key: 'gateway', ...VECTOR_MARKS.gateway };
   }
   if (kind === 'workspaces') {
-    const gw = catalog?.gateways?.[data.gateway];
-    const dep = catalog?.deployments?.[data.deployment || gw?.data?.deployment];
-    const model = catalog?.models?.[dep?.data?.model];
-    const brand = detectModelBrand(model?.data?.source?.repo, dep?.data?.model_name, model?.data?.model_name, model?.name);
-    return brand || { type: 'vector', key: 'workspace', ...VECTOR_MARKS.workspace };
+    return { type: 'vector', key: 'workspace', ...VECTOR_MARKS.workspace };
   }
   return { type: 'vector', key: 'model', ...VECTOR_MARKS.model };
 }
