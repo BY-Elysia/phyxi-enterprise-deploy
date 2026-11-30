@@ -118,7 +118,7 @@ function showView(key){
  if(connected&&view==='tasks')refresh().catch(e=>notice(e.message,true));
 }
 
-const navPaths={inference:'M3 3v17h18 M6 15l4-5 4 3 6-8',deployments:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',models:'M12 3 3 8l9 5 9-5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',images:'M4 4h16v16H4z M4 9h16 M9 9v11',runtimes:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',gateways:'M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3z M8 12l3 3 5-6',workspaces:'M3 5h18v13H3z M8 22h8 M12 18v4',environment:'M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1',logs:'M3 5h18M3 12h4l3-5 4 10 3-5h4M3 20h18',tasks:'M7 4h14v17H3V4h4 M8 2h8v4H8z M7 11h10 M7 16h7',reports:'M4 3h12l4 4v14H4z M8 12l3 3 5-5'};
+const navPaths={inference:'M3 3v17h18 M6 15l4-5 4 3 6-8',deployments:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',models:'M12 3 3 8l9 5 9-5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',images:'M4 4h16v16H4z M4 9h16 M9 9v11',runtimes:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',gateways:'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 3.5a3.8 8.5 0 0 1 0 17a3.8 8.5 0 0 1 0-17z M3.5 12h17',workspaces:'M3 5h18v13H3z M8 22h8 M12 18v4',environment:'M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1',logs:'M3 5h18M3 12h4l3-5 4 10 3-5h4M3 20h18',tasks:'M7 4h14v17H3V4h4 M8 2h8v4H8z M7 11h10 M7 16h7',reports:'M4 3h12l4 4v14H4z M8 12l3 3 5-5'};
 const renderNavigation=createView($('navigation'),Navigation);
 const renderCatalog=createView($('records'),Catalog);
 const renderAuditFeed=createView($('management-audit'),AuditFeed);
@@ -983,9 +983,11 @@ async function refreshGatewayList(){
  try{await Promise.all(Array.from({length:Math.min(3,rows.length)},async()=>{
  while(rows.length){const row=rows.shift(),id=row.dataset.gatewayId;const state=row.querySelector('.gateway-list-state');
  try{const s=await api(`/gateways/${id}/readiness`);if(!row.isConnected||view!=='gateways'||detailId)continue;const signature=JSON.stringify(s);if(row.dataset.stateSignature===signature)continue;row.dataset.stateSignature=signature;
- const status=document.createElement('strong');status.className='state '+(s.running?'succeeded':'');status.textContent=s.running?'运行中':'未启动';
- const hint=document.createElement('small');hint.className='gateway-list-hint';const blocked=gatewayStartBlock(s);hint.textContent=s.busy?'任务执行中':s.running?(s.impact?.title||(s.changed?'有新配置尚未生效':'配置已生效')):blocked||'可以启动';state.replaceChildren(status,hint);
- }catch(error){if(!row.isConnected)continue;delete row.dataset.stateSignature;state.textContent='状态未知';}
+ const status=document.createElement('span');status.className='resource-state';status.dataset.state=s.busy?'busy':s.running?'running':'stopped';status.textContent=s.busy?'任务执行中':s.running?'运行中':'未启动';
+ const blocked=s.busy?'':gatewayStartBlock(s);
+ const note=s.busy?'':s.running?(s.impact?.title||(s.changed?'有新配置尚未生效':'')):blocked;
+ if(note){const hint=document.createElement('span');hint.className='gateway-list-hint';hint.textContent=note;state.replaceChildren(status,hint);}else{state.replaceChildren(status);}
+ }catch(error){if(!row.isConnected)continue;delete row.dataset.stateSignature;const err=document.createElement('span');err.className='resource-state';err.dataset.state='dead';err.textContent='状态未知';state.replaceChildren(err);}
  }
  }));}finally{gatewayListLoading=false;}
 }

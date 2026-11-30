@@ -3363,6 +3363,44 @@ button.login-submit-btn:disabled {
   }
 }
 
+.resource-card .gateway-list-state {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: none;
+  font-size: 12px;
+}
+.resource-card .gateway-list-hint {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  max-width: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.resource-state[data-state="running"] {
+  background: #ecfdf5;
+  color: #047857;
+}
+.resource-state[data-state="running"]::before {
+  background: #10b981;
+}
+.resource-state[data-state="busy"] {
+  background: #fef3c7;
+  color: #92400e;
+}
+.resource-state[data-state="busy"]::before {
+  background: #d97706;
+}
+
 @media (max-width: 960px) {
   .cert-config-card .cert-mode-cards,
   .cert-csr-grid,

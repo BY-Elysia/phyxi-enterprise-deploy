@@ -79,13 +79,14 @@ const VECTOR_MARKS = {
       { d: 'M4 13h16c-.4 3.5-3 6-7.5 6C7.5 19 4.5 16.8 4 13zM7 10h2.5v2.5H7zM10.5 10H13v2.5h-2.5zM14 10h2.5v2.5H14zM10.5 6.8H13v2.5h-2.5z', stroke: '#0284c7', width: 1.6 },
     ],
   },
-  // Gateway / TLS Shield mark
+  // Gateway / HTTPS Domain Ingress globe mark
   gateway: {
-    color: '#059669',
-    bg: '#ecfdf5',
+    color: '#27272a',
+    bg: '#f2f3f5',
     paths: [
-      { d: 'M12 3 5 6v5.5c0 4.6 3 8.1 7 9.5 4-1.4 7-4.9 7-9.5V6l-7-3z', stroke: '#059669', width: 1.8 },
-      { d: 'M9 12l2 2 4-4', stroke: '#059669', width: 1.9 },
+      { d: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z', stroke: '#27272a', width: 1.65 },
+      { d: 'M12 3.5a3.8 8.5 0 0 1 0 17a3.8 8.5 0 0 1 0-17z', stroke: '#27272a', width: 1.5 },
+      { d: 'M3.5 12h17', stroke: '#27272a', width: 1.5 },
     ],
   },
   // API Project / Developer Workspace mark (Claude Code / Codex style terminal window >_)
