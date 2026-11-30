@@ -3,17 +3,25 @@ export function createCertificateEditor({api, getGateway, isActive, showView, co
   let certificateTarget = null;
   let certificateRequest = null;
 
+  function syncFileTiles(){
+   for(const input of $('certificate-form').querySelectorAll('input[type=file]')){
+    input.parentElement.dataset.hasFile=String(Boolean(input.files?.length));
+   }
+  }
   function renderCertificateStatus(status){
    const box=$('certificate-status');
-   box.textContent=status.configured?(status.valid?'当前配置证书校验通过':'当前配置证书校验失败：'+status.error):'尚未配置证书。请选择证书来源。';
-   box.dataset.state=status.configured?(status.valid?'valid':'invalid'):'empty';
+   const card=$('cert-status-card');
+   const state=status.configured?(status.valid?'valid':'invalid'):'empty';
+   box.textContent=status.configured?(status.valid?'当前配置证书校验通过':'当前配置证书校验失败：'+status.error):'尚未配置证书，请在下方选择来源并导入。';
+   box.dataset.state=state;
+   if(card)card.dataset.state=state;
    $('certificate-details').textContent=status.details||'暂无证书信息';
   }
   async function openCertificates(id){if(!isActive(id)){showView('gateways/'+encodeURIComponent(id)+'/certificates');return;}await loadCertificates(id);}
   async function loadCertificates(id){
    const r=getGateway(id);if(!r)return;const target={id,revision:r.revision};certificateTarget=target;certificateRequest=null;
-   $('certificate-form').reset();$('csr-form').reset();$('certificate-mode').value='letsencrypt';certificateMode();$('certificate-error').textContent='';$('csr-error').textContent='';
-   $('certificate-domain').textContent='申请域名 / IP：'+r.data.config.domain;
+   $('certificate-form').reset();syncFileTiles();$('csr-form').reset();$('certificate-mode').value='letsencrypt';certificateMode();$('certificate-error').textContent='';$('csr-error').textContent='';
+   $('certificate-domain').textContent=r.data.config.domain;
    $('certificate-status').textContent='正在读取证书状态…';$('certificate-details').textContent='';$('csr-status').textContent='正在读取申请…';
    $('csr-download').disabled=true;$('certificate-editor').hidden=false;
    try{const [status,request]=await Promise.all([api(`/gateways/${id}/certificate`),api(`/gateways/${id}/csr`)]);
@@ -43,6 +51,9 @@ export function createCertificateEditor({api, getGateway, isActive, showView, co
    }
   }
   $('certificate-mode').onchange=certificateMode;
+  for(const input of $('certificate-form').querySelectorAll('input[type=file]')){
+   input.addEventListener('change',syncFileTiles);
+  }
   for(const btn of document.querySelectorAll('[data-cert-mode]')){
    btn.onclick=()=>{
     $('certificate-mode').value=btn.dataset.certMode;
@@ -74,7 +85,7 @@ export function createCertificateEditor({api, getGateway, isActive, showView, co
    if(data.intermediates){data.certificate+='\n'+data.intermediates;delete data.intermediates;}if(data.certificate.length>65536)throw Error('合并后的证书链不能超过 64 KiB');
    if(mode==='csr'){if(!certificateRequest?.request_id)throw Error('请先生成 CSR 或选择导入已有私钥');data.request_id=certificateRequest.request_id;}
    const result=await api(`/gateways/${target.id}/certificate`,{method:'POST',body:JSON.stringify(data)});target.revision=result.record.revision;
-   await load();if(certificateTarget!==target)return;e.target.reset();renderCsr();const status=await api(`/gateways/${target.id}/certificate`);if(certificateTarget!==target)return;renderCertificateStatus(status);notice('证书已校验并保存。返回网关详情，按提示让新证书生效。');
+   await load();if(certificateTarget!==target)return;e.target.reset();syncFileTiles();renderCsr();const status=await api(`/gateways/${target.id}/certificate`);if(certificateTarget!==target)return;renderCertificateStatus(status);notice('证书已校验并保存。返回网关详情，按提示让新证书生效。');
    }catch(error){$('certificate-error').textContent=error.message;}finally{submit.disabled=false;}
   };
 

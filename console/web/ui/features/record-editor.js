@@ -307,7 +307,10 @@ export function createRecordEditor({
 
  function mountInferenceMode(form,data){
   const f=form.elements,mode=f.mode,binary=f.native_binary;
-  const modeCards=document.createElement('div');modeCards.className='wide mode-card-grid';modeCards.setAttribute('role','group');modeCards.setAttribute('aria-label','快速选择接入方式');
+  mode.parentElement.classList.add('sr-only');
+  const modeWrap=document.createElement('div');modeWrap.className='wide mode-selector-block';
+  const modeLabel=document.createElement('span');modeLabel.className='mode-selector-label';modeLabel.textContent='接入方式';
+  const modeCards=document.createElement('div');modeCards.className='mode-card-grid';modeCards.setAttribute('role','group');modeCards.setAttribute('aria-label','选择接入方式');
   const modeSpecs=[
    ['container','容器镜像','通过 Docker 运行 vLLM / SGLang / LMDeploy'],
    ['native','本机 vLLM','直接托管本机已安装的 vLLM 进程'],
@@ -322,6 +325,7 @@ export function createRecordEditor({
    modeCards.append(card);
    return card;
   });
+  modeWrap.append(modeLabel,modeCards);
   const feedback=document.createElement('p');feedback.className='hint wide';
   const detect=editorButton('检测服务返回的模型',async()=>{
    const port=f.port.value;
@@ -334,7 +338,7 @@ export function createRecordEditor({
    }catch(error){feedback.textContent=error.message;}
   });
   const names=document.createElement('datalist');names.id='native-service-models';
-  mode.parentElement.after(modeCards,feedback,detect,names);
+  mode.parentElement.after(modeWrap,feedback,detect,names);
   async function render(){
    for(const btn of modeButtons)btn.setAttribute('aria-pressed',String(btn.dataset.modeValue===mode.value));
    const native=mode.value==='native',external=mode.value==='external';

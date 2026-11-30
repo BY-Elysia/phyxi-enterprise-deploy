@@ -227,7 +227,7 @@
             <option value="host">服务器维护</option>
           </select>
         </label>
-        <label><span class="sr-only">任务状态</span>
+        <label class="sr-only"><span>任务状态</span>
           <select id="job-state">
             <option value="all">全部状态</option>
             <option value="running">执行中</option>
@@ -258,56 +258,102 @@
       </div>
     </section>
 
-    <section id="certificate-editor" class="panel section" hidden aria-labelledby="certificate-title">
-      <div class="dialog-title">
-        <h2 id="certificate-title">证书管理</h2>
-        <button type="button" id="certificate-x" class="quiet" aria-label="关闭证书管理">✕</button>
-      </div>
-      <p id="certificate-domain" class="hint"></p>
-      <p id="certificate-status" class="cert-status-banner" role="status"></p>
-      <details><summary>查看证书签发者、有效期与指纹</summary><pre id="certificate-details" style="white-space:pre-wrap"></pre></details>
-      <div class="cert-mode-cards" role="group" aria-label="快速选择证书来源">
-        <button type="button" class="mode-card" data-cert-mode="letsencrypt" aria-pressed="true"><strong>Let’s Encrypt · 公开 CA</strong><small>推荐 · 控制台已内置根证书，仅需上传证书链与私钥</small></button>
-        <button type="button" class="mode-card" data-cert-mode="csr" aria-pressed="false"><strong>生成 CSR · 企业 CA 签发</strong><small>私钥留在服务器，下载 CSR 交给内部 CA 签发</small></button>
-        <button type="button" class="mode-card" data-cert-mode="import" aria-pressed="false"><strong>导入已有 PEM 套件</strong><small>手动上传完整证书、私钥与可信根 CA</small></button>
-      </div>
-      <label>证书来源
-        <select id="certificate-mode">
-          <option value="letsencrypt">Let’s Encrypt · 公开 CA（推荐）</option>
-          <option value="csr">生成 CSR（由你的 CA 签发）</option>
-          <option value="import">导入证书、私钥和根 CA</option>
-        </select>
-      </label>
-      <section id="public-ca-guide" class="section">
-        <p>先使用 Certbot 等 ACME 客户端签发，再上传 <code>fullchain.pem</code> 和 <code>privkey.pem</code>。控制台内置 Let’s Encrypt 根证书。续期后请重新导入并使新证书生效。</p>
-        <details><summary>选择验证方式</summary><p class="hint">使用你能管理的域名。DNS 验证需要能添加公开 DNS TXT 记录，网关本身可以只对内开放；HTTP 验证需要公网能访问验证端点的 80 端口。仅使用内网域名或私有 IP 时，请使用私有 CA。</p><a href="https://letsencrypt.org/docs/challenge-types/" target="_blank" rel="noopener noreferrer">查看 Let’s Encrypt 验证说明</a></details>
-      </section>
-      <section id="csr-section" hidden>
-        <h3>生成证书申请</h3>
-        <p class="hint">在服务器生成私钥和 CSR。下载 CSR 交给签发方，私钥留在服务器。</p>
-        <form id="csr-form">
-          <label>组织名称（可选）<input name="organization" maxlength="128" placeholder="公司名称"></label>
-          <label>附加 IP（可选，逗号分隔）<input name="ips" placeholder="例如 192.168.1.10"></label>
-          <p id="csr-status" class="hint"></p>
-          <p id="csr-error" class="error"></p>
-          <div class="actions">
-            <button type="submit">生成私钥和 CSR</button>
-            <button type="button" id="csr-download" disabled>下载 CSR</button>
+    <section id="certificate-editor" class="cert-page" hidden aria-labelledby="certificate-title">
+      <div id="cert-status-card" class="cert-status-card" data-state="empty">
+        <div class="cert-status-top">
+          <div class="cert-status-main">
+            <div class="cert-status-heading">
+              <h2 id="certificate-title">TLS 证书状态</h2>
+              <span id="certificate-domain" class="cert-domain-pill"></span>
+            </div>
+            <p id="certificate-status" class="cert-status-line" role="status"></p>
           </div>
-        </form>
+          <div class="actions">
+            <button type="button" id="certificate-close" class="quiet">返回网关</button>
+            <button type="button" id="certificate-x" hidden aria-label="关闭证书管理">✕</button>
+          </div>
+        </div>
+        <details class="cert-details-fold"><summary>查看证书签发者、有效期与指纹</summary><pre id="certificate-details" style="white-space:pre-wrap"></pre></details>
+      </div>
+
+      <section class="panel cert-config-card">
+        <div class="cert-section-head">
+          <h3>选择证书来源</h3>
+          <label class="sr-only">证书来源
+            <select id="certificate-mode">
+              <option value="letsencrypt">Let’s Encrypt · 公开 CA（推荐）</option>
+              <option value="csr">生成 CSR（由你的 CA 签发）</option>
+              <option value="import">导入证书、私钥和根 CA</option>
+            </select>
+          </label>
+        </div>
+        <div class="cert-mode-cards" role="group" aria-label="快速选择证书来源">
+          <button type="button" class="mode-card" data-cert-mode="letsencrypt" aria-pressed="true"><strong>Let’s Encrypt · 公开 CA</strong><small>内置根证书，仅需上传证书链与私钥</small></button>
+          <button type="button" class="mode-card" data-cert-mode="csr" aria-pressed="false"><strong>生成 CSR · 企业 CA 签发</strong><small>私钥保留在服务器，下载 CSR 交由内部 CA 签发</small></button>
+          <button type="button" class="mode-card" data-cert-mode="import" aria-pressed="false"><strong>导入已有 PEM 套件</strong><small>手动上传完整证书、私钥与可信根 CA</small></button>
+        </div>
+
+        <section id="public-ca-guide" class="cert-callout">
+          <p>通过 Certbot 等 ACME 工具签发后，上传 <code>fullchain.pem</code> 与 <code>privkey.pem</code> 即可（已内置 Let’s Encrypt 根证书）。</p>
+          <details><summary>验证方式说明</summary><p class="hint">DNS 验证可仅对内开放网关；HTTP 验证需公网可达 80 端口。纯内网域名或私有 IP 请切换至「生成 CSR」使用企业 CA。</p><a href="https://letsencrypt.org/docs/challenge-types/" target="_blank" rel="noopener noreferrer">Let’s Encrypt 验证文档 ↗</a></details>
+        </section>
+
+        <section id="csr-section" class="cert-csr-card" hidden>
+          <div class="cert-csr-head">
+            <div>
+              <h3>生成证书申请（CSR）</h3>
+              <p id="csr-status" class="hint"></p>
+            </div>
+          </div>
+          <form id="csr-form" class="cert-csr-form">
+            <div class="cert-csr-grid">
+              <label>组织名称（可选）<input name="organization" maxlength="128" placeholder="例如公司或部门名称"></label>
+              <label>附加 IP（可选，逗号分隔）<input name="ips" placeholder="例如 192.168.1.10"></label>
+            </div>
+            <p id="csr-error" class="error"></p>
+            <div class="actions">
+              <button type="submit">生成私钥和 CSR</button>
+              <button type="button" id="csr-download" disabled>下载 CSR</button>
+            </div>
+          </form>
+        </section>
+
+        <div class="cert-upload-block">
+          <div class="cert-upload-head">
+            <h3 id="certificate-upload-title">导入 Let’s Encrypt 证书</h3>
+            <span class="hint">PEM 格式 · 单文件上限 64 KiB</span>
+          </div>
+          <form id="certificate-form">
+            <div class="cert-upload-grid">
+              <label class="cert-upload-tile">
+                <span class="cert-upload-title">服务器证书</span>
+                <span class="cert-upload-sub">可包含中间证书链（fullchain.pem）</span>
+                <input name="certificate" type="file" accept=".pem,.crt,.cer" required>
+              </label>
+              <label class="cert-upload-tile">
+                <span class="cert-upload-title">中间 CA 证书（可选）</span>
+                <span class="cert-upload-sub">按签发链顺序补充，已含链时留空</span>
+                <input name="intermediates" type="file" accept=".pem,.crt,.cer">
+              </label>
+              <label class="cert-upload-tile">
+                <span class="cert-upload-title">服务器私钥</span>
+                <span class="cert-upload-sub">未加密 PEM 格式（privkey.pem）</span>
+                <input name="private_key" type="file" accept=".pem,.key">
+              </label>
+              <label class="cert-upload-tile">
+                <span class="cert-upload-title">可信根 CA 证书</span>
+                <span class="cert-upload-sub">签发该证书的根 CA PEM 文件</span>
+                <input name="ca" type="file" accept=".pem,.crt,.cer" required>
+              </label>
+            </div>
+            <p id="certificate-error" class="error"></p>
+            <div class="cert-form-footer">
+              <button type="submit" class="primary">校验并配置到网关</button>
+              <span class="hint">保存不会中断当前运行中的网关，返回网关总览后可按需使新证书生效。</span>
+            </div>
+          </form>
+        </div>
       </section>
-      <h3 id="certificate-upload-title">上传 CA 签发结果</h3>
-      <p class="hint">PEM 格式，每个文件最大 64 KiB。</p>
-      <form id="certificate-form">
-        <label>服务器证书（可包含中间证书链）<input name="certificate" type="file" accept=".pem,.crt,.cer" required></label>
-        <label>中间 CA 证书（可选，按签发链顺序）<input name="intermediates" type="file" accept=".pem,.crt,.cer"></label>
-        <label>服务器私钥（未加密 PEM）<input name="private_key" type="file" accept=".pem,.key"></label>
-        <label>可信根 CA 证书<input name="ca" type="file" accept=".pem,.crt,.cer" required></label>
-        <p id="certificate-error" class="error"></p>
-        <div class="actions"><button type="submit" class="primary">校验并配置到网关</button></div>
-      </form>
-      <p class="hint">保存后返回网关详情，按页面提示让新证书生效。当前运行入口不会因上传而中断。</p>
-      <div class="actions"><button type="button" id="certificate-close">完成，返回网关</button></div>
     </section>
 
     <section id="logs-view" hidden>
@@ -383,7 +429,7 @@
       <div id="audit-summary-strip" class="ops-kpi-strip" aria-label="审计结果筛选"></div>
       <div class="ops-toolbar">
         <label class="ops-search"><span class="sr-only">搜索管理员操作</span><input id="audit-search" type="search" placeholder="搜索操作、账号或来源 IP (按 / 聚焦)"></label>
-        <label><span class="sr-only">操作结果</span>
+        <label class="sr-only"><span>操作结果</span>
           <select id="audit-result">
             <option value="all">全部结果</option>
             <option value="ok">已完成</option>

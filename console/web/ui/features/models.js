@@ -118,7 +118,7 @@ export default function Models({ presets, records, formatBytes, onOpen, onChoose
           value: query.search, onChange: event => change('search', event.target.value),
         }),
       ),
-      filters.map(([key, label, options]) => h('label', { key },
+      filters.map(([key, label, options]) => h('label', { key, className: key === 'brand' ? 'sr-only' : undefined },
         h('span', { className: 'sr-only' }, label),
         h('select', {
           id: 'model-' + key, value: query[key], onChange: event => change(key, event.target.value),
