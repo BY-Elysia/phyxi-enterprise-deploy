@@ -2333,11 +2333,11 @@ a.detail-link-row:hover {
 .log-panel { border-radius: 10px; border-color: #dfdfd9; }
 #log-levels { gap: 6px; }
 .log-stream { font-size: 12.5px; line-height: 1.65; }
-.run-list,
-.run-detail,
+.run-browser,
 .audit-day {
-  border-radius: 10px;
+  border-radius: 16px;
   border-color: #dfdfd9;
+  overflow: hidden;
 }
 .run-label strong { font-size: 13.5px; color: #141413; }
 .run-label small { font-size: 12px; color: #57534e; }
@@ -2828,8 +2828,7 @@ th button,
 .project-detail .parameter-section,
 .project-detail #detail-content section.portal,
 .log-panel,
-.run-list,
-.run-detail,
+.run-browser,
 .audit-day,
 .engine-chart,
 .engine-empty,
@@ -2839,11 +2838,53 @@ th button,
 .usage-logs,
 .usage-diagnostics,
 .usage-analytics .inference-performance,
-.report-card,
-.service-summary {
+.report-card {
   border-radius: 16px;
   border-color: rgba(15, 23, 42, 0.09);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.028), 0 4px 14px rgba(15, 23, 42, 0.022);
+}
+.service-summary {
+  padding: 14px 20px;
+  margin: 0 0 20px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.028), 0 4px 14px rgba(15, 23, 42, 0.022);
+}
+.service-label {
+  font-size: 13px;
+  font-weight: 550;
+  color: #526277;
+}
+.service-status {
+  border-radius: 999px;
+  padding: 4px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #f3f4f6;
+  font-size: 12px;
+}
+.service-status:before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.service-status[data-state="running"] {
+  background: #ecfdf5;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+.service-status[data-state="running"]:before {
+  background: #16a34a;
+}
+/* Keep transparent wrappers & nested borderless sections free of card chrome */
+.deployment-detail #selection-panel,
+.report-card > .parameter-section,
+.parameter-section > .parameter-section,
+.task-detail-panel .parameter-section {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .resource-card,
 .model-card,
