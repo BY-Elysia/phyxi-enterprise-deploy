@@ -6,7 +6,7 @@ import { React, createView } from './ui/core/view.js';
 import { Navigation } from './ui/navigation.js';
 import { Catalog } from './ui/catalog.js';
 import { createCertificateEditor } from './ui/features/certificates.js';
-import { AuditFeed } from './ui/features/audit.js';
+import { AuditFeed, auditOutcome } from './ui/features/audit.js';
 import { createLogs } from './ui/features/logs.js';
 import { vllmRows } from './ui/features/runtime-options.js';
 import { requestSettings } from './ui/features/generation.js';
@@ -212,10 +212,12 @@ async function refreshRuntime(){
   const owner=runtime.composition?.name||'';
   $('live-state').textContent=`模型服务 · ${instanceState(runtime.state)} ${owner}`;
   $('live-state').dataset.state=runtime.state;
+  $('live-state').href=runtime.composition?.id?'#deployments/'+encodeURIComponent(runtime.composition.id):'#deployments';
  }catch{
   runtime={state:'unknown'};
   $('live-state').textContent='无法获取模型服务状态';
   $('live-state').dataset.state='unknown';
+  $('live-state').href='#deployments';
  }
  if(view==='workspaces'&&detailPage==='trial')$('detail-content').querySelector('.trial-panel')?.dispatchEvent(new Event('runtime-update'));
  if(view==='deployments'&&!detailId)renderCards();
@@ -290,7 +292,40 @@ function updateActionAvailability(){
   control.title=available?'':runtime.state==='unconfirmed'?'上次实例的进程归属待核实':'当前实例状态不支持此操作';
  }
 }
+function renderTaskSummaryStrip(){
+ const box=$('task-summary-strip');
+ if(!box)return;
+ const scoped=filterJobs(jobs,{area:$('job-area').value,state:'all',query:$('job-search').value.toLowerCase()},actionNames);
+ const counts={all:scoped.length,running:0,failed:0,succeeded:0,cancelled:0,interrupted:0};
+ for(const job of scoped)if(job.status in counts)counts[job.status]++;
+ const current=$('job-state').value;
+ const items=[
+  ['all','全部',counts.all,''],
+  ['running','执行中',counts.running,'running'],
+  ['failed','失败',counts.failed,'danger'],
+  ['succeeded','成功',counts.succeeded,'ok'],
+ ];
+ if(counts.cancelled)items.push(['cancelled','已取消',counts.cancelled,'']);
+ if(counts.interrupted)items.push(['interrupted','已中断',counts.interrupted,'danger']);
+ box.replaceChildren(...items.map(([key,label,total,tone])=>{
+  const btn=document.createElement('button');
+  btn.type='button';
+  btn.className='ops-kpi-pill';
+  if(tone)btn.dataset.tone=tone;
+  btn.setAttribute('aria-pressed',String(current===key));
+  btn.append(label);
+  const strong=document.createElement('strong');
+  strong.textContent=String(total);
+  btn.append(strong);
+  btn.onclick=()=>{
+   $('job-state').value=key;
+   $('job-state').dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  return btn;
+ }));
+}
 function renderJobs(){
+ renderTaskSummaryStrip();
  const visible=filteredJobs();
  const linked=location.hash.startsWith('#tasks/');
  if(!linked&&!visible.some(j=>j.id===activeJob))activeJob=visible[0]?.id||'';
@@ -666,8 +701,9 @@ function runtimeDetails(data){const box=$('asset-readiness');box.replaceChildren
 function renderDetailNavigation(kind,id){
  const tabs=kind==='deployments'?[['overview','总览'],['performance','性能']]:kind==='gateways'?[['overview','总览'],['configuration','入口配置与生效说明'],['certificates','证书管理']]:[['overview','总览'],['members','团队'],['docs','接口文档'],['generation','请求参数'],['trial','模型试跑']];
  const nav=$('detail-navigation');nav.hidden=false;nav.replaceChildren();
- for(const [key,label]of tabs){const a=document.createElement('a');a.textContent=label;a.href='#'+kind+'/'+encodeURIComponent(id)+(key==='overview'?'':'/'+key);if(detailPage===key)a.setAttribute('aria-current','page');nav.append(a);}
-
+ let currentTab=null;
+ for(const [key,label]of tabs){const a=document.createElement('a');a.textContent=label;a.href='#'+kind+'/'+encodeURIComponent(id)+(key==='overview'?'':'/'+key);if(detailPage===key){a.setAttribute('aria-current','page');currentTab=a;}nav.append(a);}
+ currentTab?.scrollIntoView({block:'nearest',inline:'nearest'});
  if(kind==='gateways'&&detailPage==='certificates'){$('selected-actions').replaceChildren();$('inline-progress').hidden=true;}
 }
 function gatewayConfiguration(id){
@@ -752,7 +788,41 @@ function filteredJobs(){
   area:$('job-area').value,state:$('job-state').value,query:$('job-search').value.toLowerCase(),
  },actionNames);
 }
+function renderAuditSummaryStrip(){
+ const box=$('audit-summary-strip');
+ if(!box)return;
+ const counts={all:auditRows.length,ok:0,accepted:0,denied:0,error:0};
+ for(const row of auditRows){
+  const [state]=auditOutcome(row.status);
+  if(state in counts)counts[state]++;
+ }
+ const current=$('audit-result').value;
+ const items=[
+  ['all','全部',counts.all,''],
+  ['ok','已完成',counts.ok,'ok'],
+  ['accepted','已提交',counts.accepted,'running'],
+  ['denied','已拒绝',counts.denied,'danger'],
+  ['error','失败',counts.error,'danger'],
+ ];
+ box.replaceChildren(...items.map(([key,label,total,tone])=>{
+  const btn=document.createElement('button');
+  btn.type='button';
+  btn.className='ops-kpi-pill';
+  if(tone)btn.dataset.tone=tone;
+  btn.setAttribute('aria-pressed',String(current===key));
+  btn.append(label);
+  const strong=document.createElement('strong');
+  strong.textContent=String(total);
+  btn.append(strong);
+  btn.onclick=()=>{
+   $('audit-result').value=key;
+   renderAudit();
+  };
+  return btn;
+ }));
+}
 function renderAudit(){
+ renderAuditSummaryStrip();
  renderAuditFeed({rows:auditRows,query:$('audit-search').value,result:$('audit-result').value,actionNames,catalog,formatTime});
 }
 function fillObjectSelect(select,entries,preferred){const previous=preferred||select.value;const signature=JSON.stringify(entries);if(select.dataset.options!==signature){select.replaceChildren(...entries.map(([id,label])=>new Option(label,id)));select.dataset.options=signature;}if(entries.some(([id])=>id===previous))select.value=previous;}
@@ -825,9 +895,15 @@ function renderOverview(){
  $('overview-state').textContent=runtime.state?instanceState(runtime.state):'读取中';
  $('overview-state').dataset.state=runtime.state||'unknown';
  $('overview-instance').textContent=runtime.composition?.name||'';
- const link=$('overview-detail');link.hidden=!runtime.composition?.id;
- if(runtime.composition?.id)link.href='#deployments/'+encodeURIComponent(runtime.composition.id);
+ const link=$('overview-detail'),perf=$('overview-perf');
+ const hasOwner=Boolean(runtime.composition?.id);
+ link.hidden=!hasOwner;
+ if(hasOwner)link.href='#deployments/'+encodeURIComponent(runtime.composition.id);
  else link.removeAttribute('href');
+ if(perf){
+  perf.hidden=!hasOwner||runtime.state!=='running';
+  if(!perf.hidden)perf.href='#deployments/'+encodeURIComponent(runtime.composition.id)+'/performance';
+ }
 }
 
 let editorRequest;
@@ -873,6 +949,52 @@ const logs=createLogs({
  api,showView,fillObjectSelect,formatTime,
  openJob:job=>showView('tasks/'+encodeURIComponent(job.id)),
  isActive:()=>view==='logs',getCatalog:kind=>catalog[kind]||{},
+});
+
+if($('engine-refresh'))$('engine-refresh').onclick=safe(()=>refreshEngineHistory(true));
+if($('task-copy-log')){
+ $('task-copy-log').onclick=async()=>{
+  const text=Array.from($('events').children,li=>li.textContent).join('\n');
+  if(!text)return;
+  const btn=$('task-copy-log');
+  try{
+   await navigator.clipboard.writeText(text);
+   btn.dataset.copied='true';btn.textContent='已复制';
+   setTimeout(()=>{if(btn.isConnected){delete btn.dataset.copied;btn.textContent='复制日志';}},1800);
+  }catch{notice('复制失败，请手动选择日志文本',true);}
+ };
+}
+
+// Fallback for browsers without native <dialog closedby="any"> light-dismiss support.
+if(!('closedBy' in HTMLDialogElement.prototype)){
+ const outside=(e,dialog)=>{
+  const r=dialog.getBoundingClientRect();
+  return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;
+ };
+ for(const dialog of document.querySelectorAll('dialog[closedby="any"]')){
+  let pressedOutside=false;
+  dialog.addEventListener('pointerdown',e=>{pressedOutside=outside(e,dialog);});
+  dialog.addEventListener('pointerup',e=>{if(pressedOutside&&outside(e,dialog))dialog.close();});
+ }
+}
+
+// Press '/' outside text fields or dialogs to focus the active view's search input.
+document.addEventListener('keydown',e=>{
+ if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey)return;
+ const tag=document.activeElement?.tagName;
+ if(['INPUT','TEXTAREA','SELECT'].includes(tag)||document.activeElement?.isContentEditable)return;
+ if(document.querySelector('dialog[open]'))return;
+ const candidate=
+  view==='tasks'?$('job-search'):
+  view==='audit'?$('audit-search'):
+  view==='logs'?$('log-search'):
+  view==='models'&&!detailId&&modelMode==='discover'?$('model-search'):
+  fields[view]&&!detailId?$('catalog-search'):null;
+ if(candidate&&!candidate.hidden&&candidate.offsetParent!==null){
+  e.preventDefault();
+  candidate.focus();
+  candidate.select?.();
+ }
 });
 
 showView(location.hash.slice(1));

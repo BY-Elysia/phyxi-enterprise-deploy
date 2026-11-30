@@ -10,6 +10,7 @@ const sources = {
   model: "模型日志",
   gateway: "网关运行日志",
 };
+
 function levelOf(line) {
   // Read an explicit log level from the prefix, leaving unknown formats unclassified.
   const prefix = line.slice(0, 150).replace(/\x1b\[[0-9;]*m/g, "");
@@ -21,12 +22,62 @@ function levelOf(line) {
   if (/^(ERROR|FATAL|CRIT|ALERT|EMERG)/.test(token)) return "error";
   return token?.startsWith("WARN") ? "warn" : "normal";
 }
+
 const milliseconds = (n) =>
   n == null || !Number.isFinite(n)
     ? "—"
     : n >= 1000
       ? (n / 1000).toFixed(2) + " s"
       : Math.round(n) + " ms";
+
+function quantile(sorted, q) {
+  if (!sorted.length) return null;
+  const idx = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.ceil(sorted.length * q) - 1),
+  );
+  return sorted[idx];
+}
+
+function appendHighlighted(container, text, query) {
+  if (!query) {
+    container.textContent = text;
+    return;
+  }
+  const lower = text.toLowerCase();
+  let start = 0,
+    pos = lower.indexOf(query, start);
+  if (pos === -1) {
+    container.textContent = text;
+    return;
+  }
+  while (pos !== -1) {
+    if (pos > start) container.append(text.slice(start, pos));
+    container.append(el("mark", text.slice(pos, pos + query.length), "log-hit"));
+    start = pos + query.length;
+    pos = lower.indexOf(query, start);
+  }
+  if (start < text.length) container.append(text.slice(start));
+}
+
+async function copyText(text, button, defaultLabel) {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.dataset.copied = "true";
+    button.textContent = "已复制";
+    setTimeout(() => {
+      if (button.isConnected) {
+        delete button.dataset.copied;
+        button.textContent = defaultLabel;
+      }
+    }, 1800);
+  } catch {
+    button.textContent = "复制失败";
+    setTimeout(() => {
+      if (button.isConnected) button.textContent = defaultLabel;
+    }, 1800);
+  }
+}
 
 export function createLogs({
   api,
@@ -51,7 +102,6 @@ export function createLogs({
 
   function configure(key, requestedId) {
     version++;
-
     source = Object.hasOwn(sources, key) ? key : "calls";
     records = [];
     level = "all";
@@ -87,12 +137,15 @@ export function createLogs({
       source === "model" ? "部署实例" : "API 项目";
     $("log-search").value = "";
     $("log-search").placeholder = requestView()
-      ? "搜索请求 ID、接口或状态码"
-      : "搜索日志";
+      ? "搜索请求 ID、接口或状态码 (按 / 聚焦)"
+      : "搜索日志关键词 (按 / 聚焦)";
+    const wrapLabel = $("log-wrap-label");
+    if (wrapLabel) wrapLabel.hidden = requestView();
     $("log-options").open = false;
     $("log-status").textContent = "正在读取…";
     render();
   }
+
   async function modelData(id) {
     const before = await api("/status", { dedupe: false });
     if (!belongs(before, id)) {
@@ -121,13 +174,15 @@ export function createLogs({
       return { empty: { title: "实例已切换，请刷新日志" } };
     return { text };
   }
+
   async function load(id) {
-    if (missingObject)
+    if (missingObject) {
       return {
         empty: {
           title: source === "model" ? "找不到此部署实例" : "找不到此 API 项目",
         },
       };
+    }
     if (source === "calls") {
       const query = new URLSearchParams({ requests_only: "true" });
       if (id) query.set("workspace", id);
@@ -140,6 +195,7 @@ export function createLogs({
     }
     return api("/services/gateway/logs");
   }
+
   async function refresh() {
     if (!isActive() || pending === version) return;
     const ticket = version;
@@ -207,12 +263,14 @@ export function createLogs({
       }
     }
   }
+
   const matching = () =>
     records.filter((r) =>
       r.searchable.includes($("log-search").value.trim().toLowerCase()),
     );
   const visible = (list) =>
     list.filter((r) => level === "all" || r.level === level);
+
   function filters(matches) {
     const controls = $("log-levels");
     const levels = requestView()
@@ -230,6 +288,7 @@ export function createLogs({
       let b = controls.querySelector("[data-level=" + key + "]");
       if (!b) {
         b = el("button");
+        b.type = "button";
         b.dataset.level = key;
         b.onclick = () => {
           level = key;
@@ -247,6 +306,25 @@ export function createLogs({
     }
     if (requestView()) controls.querySelector("[data-level=warn]")?.remove();
   }
+
+  function showChartReadout(record) {
+    const readout = $("log-chart-readout");
+    if (!readout) return;
+    if (!record) {
+      readout.textContent = "悬停或点击柱条定位对应请求";
+      return;
+    }
+    readout.replaceChildren(
+      el("strong", milliseconds(record.ms)),
+      " · HTTP " +
+        record.code +
+        " · " +
+        (record.raw.route || "—") +
+        " · " +
+        formatTime(record.raw.time),
+    );
+  }
+
   function drawChart(items, rows) {
     const figure = $("log-chart"),
       bars = $("log-bars");
@@ -256,9 +334,13 @@ export function createLogs({
     figure.hidden = !requestView() || !timed.length;
     bars.replaceChildren();
     if (figure.hidden) return;
-    const peak = Math.max(...timed.map(({ r }) => r.ms));
+    const durations = timed.map(({ r }) => r.ms).sort((a, b) => a - b);
+    const peak = durations.at(-1);
+    const p50 = quantile(durations, 0.5);
+    const p95 = quantile(durations, 0.95);
     const chart = el("div", null, "log-chart-track");
     const chronological = timed.slice().reverse();
+
     const selectBar = (index, focus) => {
       const { r, i } = chronological[index];
       chart.querySelector("[aria-current]")?.removeAttribute("aria-current");
@@ -271,15 +353,23 @@ export function createLogs({
       highlighted = r.raw.id || r.raw.request_id;
       rows.forEach((row, j) => {
         row.classList.toggle("log-selected", i === j);
-        row.querySelector(".request-route").setAttribute("aria-expanded",String(i===j));
+        row
+          .querySelector(".request-route")
+          .setAttribute("aria-expanded", String(i === j));
       });
       inspectRequest(r);
-      (window.matchMedia("(max-width:950px)").matches ? $("request-inspector") : rows[i]).scrollIntoView({block:"nearest"});
+      showChartReadout(r);
+      (window.matchMedia("(max-width:950px)").matches
+        ? $("request-inspector")
+        : rows[i]
+      ).scrollIntoView({ block: "nearest" });
     };
+
     chronological.forEach(({ r }, index) => {
       const b = el("button", null, r.level === "error" ? "is-error" : "");
+      b.type = "button";
       b.tabIndex = index === chronological.length - 1 ? 0 : -1;
-      if (rId(r) === highlighted) b.setAttribute("aria-current","true");
+      if (rId(r) === highlighted) b.setAttribute("aria-current", "true");
       const title =
         formatTime(r.raw.time) +
         " · HTTP " +
@@ -291,6 +381,8 @@ export function createLogs({
       const bar = el("span");
       bar.style.height = Math.max(4, (100 * r.ms) / Math.max(1, peak)) + "%";
       b.append(bar);
+      b.onpointerenter = () => showChartReadout(r);
+      b.onfocus = () => showChartReadout(r);
       b.onclick = () => selectBar(index, false);
       b.onkeydown = (e) => {
         if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
@@ -306,62 +398,120 @@ export function createLogs({
       };
       chart.append(b);
     });
-    $("log-peak").textContent = "峰值 " + milliseconds(peak);
+    chart.onpointerleave = () => {
+      const selected = items.find((r) => rId(r) === highlighted);
+      showChartReadout(selected || null);
+    };
+
+    const meta = $("log-chart-meta");
+    if (meta) {
+      meta.replaceChildren(
+        el("span", "P50 " + milliseconds(p50)),
+        el("span", "P95 " + milliseconds(p95)),
+      );
+      const peakSpan = el("span", "峰值 " + milliseconds(peak));
+      peakSpan.id = "log-peak";
+      meta.append(peakSpan);
+    } else {
+      $("log-peak").textContent = "峰值 " + milliseconds(peak);
+    }
     bars.append(chart);
+    showChartReadout(items.find((r) => rId(r) === highlighted) || null);
   }
-  const rId = record => record.raw.id || record.raw.request_id;
+
+  const rId = (record) => record.raw.id || record.raw.request_id;
   function inspectRequest(record) {
     const box = $("request-inspector");
     box.hidden = !record;
     if (!record) return;
-    const v = record.raw, fields = el("dl");
+    const v = record.raw,
+      id = rId(record),
+      fields = el("dl");
     for (const [label, value] of [
-      ["请求 ID", rId(record)], ["接口",v.route], ["项目",record.project], ["调用成员",v.member_name],
-      ["密钥",v.key_name], ["模型",v.model], ["失败原因",v.reason]
+      ["请求 ID", id],
+      ["接口", v.route],
+      ["状态码", Number.isFinite(record.code) ? "HTTP " + record.code : ""],
+      ["耗时", milliseconds(record.ms)],
+      ["项目", record.project],
+      ["调用成员", v.member_name],
+      ["密钥", v.key_name],
+      ["模型", v.model],
+      ["失败原因", v.reason],
     ]) {
-      if (value != null && value !== "") fields.append(el("dt",label),el("dd",value));
+      if (value != null && value !== "")
+        fields.append(el("dt", label), el("dd", value));
     }
-    $("request-fields").replaceChildren(fields);
+    const nodes = [fields];
+    if (id) {
+      const copyBtn = el("button", "复制请求 ID", "quiet copy-btn");
+      copyBtn.type = "button";
+      copyBtn.onclick = () => copyText(String(id), copyBtn, "复制请求 ID");
+      nodes.push(copyBtn);
+    }
+    $("request-fields").replaceChildren(...nodes);
   }
+
   function requestTable(items) {
     const table = el("table", null, "log-table");
     const header = table.createTHead().insertRow();
-    for (const label of ["状态", "接口", "时间", "耗时"]) header.append(el("th",label));
-    const body=table.createTBody(), rows=[];
+    for (const label of ["状态", "接口", "时间", "耗时"])
+      header.append(el("th", label));
+    const body = table.createTBody(),
+      rows = [];
     for (const r of items) {
-      const tr=body.insertRow(), id=rId(r);
+      const tr = body.insertRow(),
+        id = rId(r);
       rows.push(tr);
-      const selected=Boolean(id && id===highlighted);
-      tr.classList.toggle("log-selected",selected);
-      tr.insertCell().append(el("span",String(r.code),"log-badge "+(r.level==="error"?"failed":"ok")));
-      const route=el("button",r.raw.route,"request-route");
-      route.type="button";route.setAttribute("aria-expanded",String(selected));
-      route.setAttribute("aria-controls","request-inspector");
-      route.onclick=()=>{
-        highlighted=highlighted===id?null:id;
+      const selected = Boolean(id && id === highlighted);
+      tr.classList.toggle("log-selected", selected);
+      tr.insertCell().append(
+        el(
+          "span",
+          String(r.code),
+          "log-badge " + (r.level === "error" ? "failed" : "ok"),
+        ),
+      );
+      const route = el("button", r.raw.route, "request-route");
+      route.type = "button";
+      route.setAttribute("aria-expanded", String(selected));
+      route.setAttribute("aria-controls", "request-inspector");
+      route.onclick = () => {
+        highlighted = highlighted === id ? null : id;
         requestTable(items);
-        $("log-rows").querySelectorAll(".request-route")[rows.indexOf(tr)]?.focus({preventScroll:true});
-        if(highlighted && window.matchMedia("(max-width:950px)").matches) $("request-inspector").scrollIntoView({block:"nearest"});
+        $("log-rows")
+          .querySelectorAll(".request-route")
+          [rows.indexOf(tr)]?.focus({ preventScroll: true });
+        if (highlighted && window.matchMedia("(max-width:950px)").matches)
+          $("request-inspector").scrollIntoView({ block: "nearest" });
       };
       tr.insertCell().append(route);
-      tr.insertCell().textContent=formatTime(r.raw.time);
-      tr.insertCell().textContent=milliseconds(r.ms);
+      tr.insertCell().textContent = formatTime(r.raw.time);
+      tr.insertCell().textContent = milliseconds(r.ms);
     }
     $("log-rows").replaceChildren(table);
-    inspectRequest(items.find(r=>rId(r)===highlighted));
-    drawChart(items,rows);
+    inspectRequest(items.find((r) => rId(r) === highlighted));
+    drawChart(items, rows);
   }
-  $("request-close").onclick=()=>{
-    const index=Array.from($("log-rows").querySelectorAll("tr")).findIndex(tr=>tr.classList.contains("log-selected"))-1;
-    highlighted=null;
+
+  $("request-close").onclick = () => {
+    const index =
+      Array.from($("log-rows").querySelectorAll("tr")).findIndex((tr) =>
+        tr.classList.contains("log-selected"),
+      ) - 1;
+    highlighted = null;
     render();
-    $("log-rows").querySelectorAll(".request-route")[index]?.focus({preventScroll:true});
+    $("log-rows")
+      .querySelectorAll(".request-route")
+      [index]?.focus({ preventScroll: true });
   };
+
   function render() {
     const matches = matching(),
       items = visible(matches),
-      requests = requestView();
+      requests = requestView(),
+      query = $("log-search").value.trim().toLowerCase();
     $("log-download").disabled = !items.length;
+    if ($("log-copy")) $("log-copy").disabled = !items.length;
     $("log-output").hidden = requests || !items.length;
     $("log-rows").hidden = !requests || !items.length;
     $("log-empty").hidden = Boolean(items.length) || (!empty && !updated);
@@ -386,17 +536,25 @@ export function createLogs({
       if (empty?.job) {
         const job = empty.job,
           b = el("button", "查看最近启动任务", "quiet");
+        b.type = "button";
         b.onclick = () => openJob(job);
         box.append(b);
       }
-    } else if (requests) requestTable(items);
-    else {
+    } else if (requests) {
+      requestTable(items);
+    } else {
       const fragment = document.createDocumentFragment();
-      for (const r of items)
-        fragment.append(el("div", r.raw, "log-line " + r.level));
+      for (const r of items) {
+        const line = el("div", null, "log-line " + r.level);
+        const content = el("span");
+        appendHighlighted(content, r.raw, query);
+        line.append(content);
+        fragment.append(line);
+      }
       $("log-output").append(fragment);
     }
   }
+
   $("log-object").onchange = () =>
     showView(
       "logs/" +
@@ -409,7 +567,22 @@ export function createLogs({
   $("log-auto").onchange = () => {
     if ($("log-auto").checked) refresh();
   };
+  if ($("log-wrap")) {
+    $("log-wrap").onchange = () => {
+      $("log-output").classList.toggle("is-nowrap", !$("log-wrap").checked);
+    };
+  }
   $("log-search").oninput = render;
+  if ($("log-copy")) {
+    $("log-copy").onclick = () => {
+      const data = visible(matching()).map((r) => r.raw);
+      if (!data.length) return;
+      const text = requestView()
+        ? JSON.stringify(data, null, 2)
+        : data.join("\n");
+      copyText(text, $("log-copy"), "复制筛选结果");
+    };
+  }
   $("log-download").onclick = () => {
     const data = visible(matching()).map((r) => r.raw);
     if (!data.length) return;
