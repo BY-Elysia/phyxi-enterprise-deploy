@@ -2966,6 +2966,184 @@ textarea,
   border-radius: 8px;
 }
 
+/* ==========================================================================
+   9. Scannable Enterprise Data Tables & Usage Diagnostics Polish
+   ========================================================================== */
+
+.parameter-table {
+  table-layout: auto;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin-top: 0;
+}
+.table-scroll {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 12px;
+  overflow-x: auto;
+  background: #ffffff;
+}
+.table-scroll.section { margin-top: 12px; }
+.parameter-table th {
+  padding: 10px 14px;
+  background: #f8f9fb;
+  color: #526277;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  border-top: 0;
+  border-bottom: 1px solid #e7eaf0;
+  white-space: nowrap;
+}
+.parameter-table td {
+  padding: 11px 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #1e293b;
+  border-bottom: 1px solid #f0f2f6;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.parameter-table tbody tr:last-child td { border-bottom: 0; }
+.parameter-table tbody tr:hover td { background: #fafbfd; }
+.parameter-table td:last-child { color: #1e293b; }
+.diff-table td,
+.report-cases-table td { white-space: normal; }
+.usage-breakdown th:not(:first-child),
+.usage-breakdown td:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.parameter-table th.is-num,
+.parameter-table td.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.is-compact-table .parameter-table th,
+.is-compact-table .parameter-table td {
+  padding: 9px 12px;
+  font-size: 12.5px;
+}
+.cell-muted {
+  color: #7b879a;
+  font-variant-numeric: tabular-nums;
+}
+.rate-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: #f1f5f9;
+  color: #475569;
+}
+.rate-pill[data-tone="ok"] { background: #ecfdf5; color: #15803d; }
+.rate-pill[data-tone="warn"] { background: #fffbeb; color: #b45309; }
+.rate-pill[data-tone="danger"] { background: #fef2f2; color: #b91c1c; }
+
+/* Usage diagnostics & logs collapsible cards */
+.usage-diagnostics,
+.usage-logs {
+  padding: 18px 22px;
+}
+.usage-diagnostics > summary,
+.usage-logs > summary {
+  font-size: 15px;
+  font-weight: 650;
+  color: #141413;
+  line-height: 1.4;
+}
+.usage-diagnostics[open] > summary,
+.usage-logs[open] > summary {
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #edf0f4;
+}
+.usage-logs h3 {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #334155;
+  margin: 0 0 8px;
+}
+.usage-logs .table-scroll + h3 {
+  margin-top: 22px;
+}
+.usage-diag-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.usage-diag-panel {
+  padding: 16px 18px;
+  border-radius: 13px;
+  background: #fafbfd;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+}
+.usage-diag-panel h4 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #334155;
+}
+.usage-diag-panel .table-scroll.section { margin-top: 0; }
+.usage-empty-inline {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+.usage-error-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.usage-error-list li {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) minmax(60px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+}
+.usage-error-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: #1e293b;
+}
+.usage-error-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  overflow: hidden;
+}
+.usage-error-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #dc2626;
+}
+.usage-error-count {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 960px) {
+  .usage-diag-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 960px) {
   .cert-config-card .cert-mode-cards,
   .cert-csr-grid,

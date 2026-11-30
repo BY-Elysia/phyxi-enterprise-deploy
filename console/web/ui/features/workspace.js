@@ -14,21 +14,27 @@ function field(label, type = "text") {
   wrapper.append(input);
   return { wrapper, input };
 }
-function table(labels, rows) {
+function table(labels, rows, { numericCols = [], compact = false } = {}) {
+  const numSet = new Set(numericCols);
   const outer = node("div");
-  outer.className = "table-scroll section";
+  outer.className = "table-scroll section" + (compact ? " is-compact-table" : "");
   const t = node("table");
-  t.className = "parameter-table";
+  t.className = "parameter-table data-table";
   const tr = t.createTHead().insertRow();
-  for (const name of labels) tr.append(node("th", name));
+  labels.forEach((name, idx) => {
+    const th = node("th", name);
+    if (numSet.has(idx)) th.className = "is-num";
+    tr.append(th);
+  });
   const body = t.createTBody();
   for (const row of rows) {
     const r = body.insertRow();
-    for (const v of row) {
+    row.forEach((v, idx) => {
       const cell = r.insertCell();
+      if (numSet.has(idx)) cell.className = "is-num";
       if (v instanceof Node) cell.append(v);
       else cell.textContent = v ?? "—";
-    }
+    });
   }
   outer.append(t);
   return outer;
@@ -785,6 +791,25 @@ export function workspaceUsage(root, api, button, workspaces, selected = "") {
     applied = params;
     const selectedFilters = [params.get("member"), params.get("model")].filter(Boolean);
     toggle.textContent = selectedFilters.length ? "成员或模型 · " + selectedFilters.join(" / ") : "筛选成员或模型";
+    const numFmt = new Intl.NumberFormat("zh-CN");
+    const fmtNum = (n) => (n == null ? "—" : numFmt.format(n));
+    const ratePill = (rate) => {
+      const pill = node("span", rate + "%");
+      pill.className = "rate-pill";
+      pill.dataset.tone = rate >= 98 ? "ok" : rate >= 80 ? "warn" : "danger";
+      return pill;
+    };
+    const httpPill = (code) => {
+      const pill = node("span", String(code ?? "—"));
+      pill.className = "rate-pill";
+      pill.dataset.tone = code >= 200 && code < 300 ? "ok" : code >= 400 ? "danger" : "warn";
+      return pill;
+    };
+    const mutedCell = (text) => {
+      const s = node("span", text);
+      s.className = "cell-muted";
+      return s;
+    };
     const logs = node("details");
     logs.className = "usage-logs";
     logs.open =
@@ -804,17 +829,21 @@ export function workspaceUsage(root, api, button, workspaces, selected = "") {
           "P95 延迟",
           "最近使用",
         ],
-        v.members.map((m) => [
-          workspaces[m.workspace]?.name || m.workspace,
-          m.team_name || "—",
-          m.member_name || m.member || "未识别",
-          m.requests,
-          Math.round((100 * m.successes) / m.requests) + "%",
-          m.input_tokens ?? "暂无数据",
-          m.output_tokens ?? "暂无数据",
-          m.p95_ms + " ms",
-          time(m.last_seen),
-        ]),
+        v.members.map((m) => {
+          const rate = m.requests ? Math.round((100 * m.successes) / m.requests) : 0;
+          return [
+            workspaces[m.workspace]?.name || m.workspace || "—",
+            m.team_name || "—",
+            m.member_name || m.member || "未识别",
+            fmtNum(m.requests),
+            ratePill(rate),
+            m.input_tokens == null ? mutedCell("—") : fmtNum(m.input_tokens),
+            m.output_tokens == null ? mutedCell("—") : fmtNum(m.output_tokens),
+            m.p95_ms != null ? m.p95_ms + " ms" : "—",
+            mutedCell(time(m.last_seen)),
+          ];
+        }),
+        { numericCols: [3, 4, 5, 6, 7, 8] },
       ),
       node("h3", "请求明细"),
       table(
@@ -834,7 +863,7 @@ export function workspaceUsage(root, api, button, workspaces, selected = "") {
           "生成速度",
         ],
         v.requests.map((r) => [
-          time(r.time),
+          mutedCell(time(r.time)),
           r.id,
           r.team_name || "—",
           (r.member_name || r.member || "未识别") +
@@ -843,13 +872,14 @@ export function workspaceUsage(root, api, button, workspaces, selected = "") {
           [r.deployment, r.model].filter(Boolean).join(" / "),
           r.revision,
           r.route,
-          r.status,
-          r.reason,
+          httpPill(r.status),
+          r.reason || "—",
           r.duration_ms + " ms",
           (r.input_tokens ?? "—") + " / " + (r.output_tokens ?? "—"),
           measurement(r.ttft_us == null ? null : r.ttft_us / 1000, "ms"),
           measurement(r.generation_tps, "Token/s"),
         ]),
+        { numericCols: [7, 9, 10, 11, 12], compact: true },
       ),
     );
     if (v.requests.length === 100)

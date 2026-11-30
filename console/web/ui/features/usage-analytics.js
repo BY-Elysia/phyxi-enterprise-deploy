@@ -498,34 +498,43 @@ export function renderAnalytics(data, grouping, workspaces, table) {
   box.append(performanceRow);
 
   const diagnosis = el("details", null, "usage-diagnostics"),
-    body = el("div");
+    body = el("div", null, "usage-diag-grid");
   diagnosis.append(el("summary", "输入长度与失败原因"), body);
+
+  const lengthPanel = el("section", null, "usage-diag-panel");
+  lengthPanel.append(el("h4", "输入长度分布"));
   if (data.lengths.length) {
-    body.append(
-      table(
-        [
-          "输入长度（Token）",
-          "成功请求",
-          "首 Token 样本",
-          "首 Token P50",
-          "首 Token P95",
-        ],
-        data.lengths.map((r) => [
-          {
-            "-1": "暂无数据",
-            0: "0–1,023",
-            1: "1,024–8,191",
-            2: "8,192–32,767",
-            3: "32,768 及以上",
-          }[r.segment],
-          r.samples,
-          r.ttft_samples,
-          measurement(r.ttft_p50_ms, "ms"),
-          measurement(r.ttft_p95_ms, "ms"),
-        ]),
-      ),
+    const lengthTbl = table(
+      [
+        "输入长度（Token）",
+        "成功请求",
+        "首 Token 样本",
+        "首 Token P50",
+        "首 Token P95",
+      ],
+      data.lengths.map((r) => [
+        {
+          "-1": "—",
+          0: "0–1,023",
+          1: "1,024–8,191",
+          2: "8,192–32,767",
+          3: "32,768+",
+        }[r.segment],
+        count(r.samples),
+        count(r.ttft_samples),
+        measurement(r.ttft_p50_ms, "ms"),
+        measurement(r.ttft_p95_ms, "ms"),
+      ]),
+      { numericCols: [1, 2, 3, 4] },
     );
+    lengthPanel.append(lengthTbl);
+  } else {
+    lengthPanel.append(el("p", "暂无分段统计。", "usage-empty-inline"));
   }
+  body.append(lengthPanel);
+
+  const errorPanel = el("section", null, "usage-diag-panel");
+  errorPanel.append(el("h4", "失败原因分布"));
   const categories = {
     rate_limit: "限流",
     cancelled: "客户端中断",
@@ -535,15 +544,25 @@ export function renderAnalytics(data, grouping, workspaces, table) {
     client: "请求或凭据错误",
   };
   if (data.errors.length) {
-    body.append(
-      table(
-        ["失败原因", "请求数"],
-        data.errors.map((r) => [categories[r.category], r.requests]),
-      ),
-    );
+    const errList = el("ul", null, "usage-error-list");
+    const totalErrors = data.errors.reduce((sum, r) => sum + (r.requests || 0), 0) || 1;
+    for (const r of data.errors) {
+      const li = el("li");
+      const label = el("span", categories[r.category] || r.category, "usage-error-name");
+      const pct = Math.round((r.requests / totalErrors) * 100);
+      const barWrap = el("span", null, "usage-error-bar");
+      const barFill = el("span");
+      barFill.style.width = Math.max(6, pct) + "%";
+      barWrap.append(barFill);
+      const badge = el("strong", count(r.requests) + " 次", "usage-error-count");
+      li.append(label, barWrap, badge);
+      errList.append(li);
+    }
+    errorPanel.append(errList);
   } else {
-    body.append(el("p", "此范围内没有失败请求。"));
+    errorPanel.append(el("p", "此范围内没有失败请求。", "usage-empty-inline"));
   }
+  body.append(errorPanel);
 
   const section = el("section", null, "usage-breakdown"),
     h = el("header");
