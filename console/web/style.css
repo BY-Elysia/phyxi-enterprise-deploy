@@ -3144,6 +3144,225 @@ textarea,
   .usage-diag-grid { grid-template-columns: 1fr; }
 }
 
+/* ==========================================================================
+   10. Redesigned Apple / Anthropic-Inspired Centered Login Page
+   ========================================================================== */
+
+body.login-page {
+  display: grid;
+  grid-template-columns: 1fr;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 32px 20px;
+  background:
+    radial-gradient(640px 420px at 18% 12%, rgba(203, 75, 22, 0.055), transparent 72%),
+    radial-gradient(720px 520px at 84% 86%, rgba(15, 23, 42, 0.05), transparent 74%),
+    linear-gradient(180deg, #f8f8f6 0%, #f1f2f4 100%);
+}
+.login-shell {
+  width: min(416px, 100%);
+  display: grid;
+  gap: 18px;
+  justify-items: center;
+}
+.login-page .login-card {
+  width: 100%;
+  padding: 40px 36px 34px;
+  margin: 0;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 24px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 12px 32px rgba(15, 23, 42, 0.06),
+    0 28px 64px rgba(15, 23, 42, 0.04);
+}
+.login-header {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  margin-bottom: 28px;
+}
+.login-page .login-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #141413;
+  margin: 0 0 22px;
+}
+.login-page .login-brand .brand-symbol {
+  width: 24px;
+  height: 28px;
+}
+.login-page .login-brand .brand-wordmark {
+  width: 108px;
+  height: auto;
+}
+.login-page .login-card h1 {
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  color: #141413;
+  margin: 0 0 6px;
+}
+.login-page .login-description {
+  font-size: 13.5px;
+  color: #6b7280;
+  line-height: 1.5;
+  margin: 0;
+}
+.login-page .login-card form {
+  display: grid;
+  gap: 18px;
+}
+.login-page .login-card label {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: #374151;
+}
+.login-page .login-card input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  margin: 0;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.13);
+  background: #f8f9fb;
+  color: #141413;
+  font-size: 14px;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+.login-page .login-card input:hover {
+  border-color: rgba(15, 23, 42, 0.24);
+  background: #ffffff;
+}
+.login-page .login-card input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #3a3a38;
+  box-shadow: 0 0 0 4px rgba(58, 58, 56, 0.08);
+}
+.login-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.login-password-wrap input {
+  padding-right: 44px;
+}
+button.login-eye-btn {
+  position: absolute;
+  right: 6px;
+  width: 32px !important;
+  min-height: 32px !important;
+  height: 32px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #6b7280 !important;
+  display: inline-grid !important;
+  place-items: center;
+  transform: none !important;
+}
+button.login-eye-btn:hover {
+  background: rgba(15, 23, 42, 0.06) !important;
+  color: #141413 !important;
+}
+button.login-eye-btn[aria-pressed="true"] {
+  color: #141413 !important;
+}
+#login-error {
+  margin: -4px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+#login-error:empty { display: none; }
+
+/* Sculpted Apple/Anthropic pill CTA button */
+button.login-submit-btn {
+  width: 100%;
+  min-height: 46px !important;
+  margin-top: 6px;
+  padding: 11px 22px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: linear-gradient(180deg, #3f3f3d 0%, #2c2c2a 100%) !important;
+  color: #fbfbf9 !important;
+  font-size: 14.5px !important;
+  font-weight: 550 !important;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 2px 6px rgba(20, 20, 19, 0.14),
+    0 10px 24px rgba(20, 20, 19, 0.10) !important;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1), background 180ms ease-out !important;
+}
+button.login-submit-btn:not(:disabled)::after {
+  content: "→";
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0.82;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease-out;
+}
+button.login-submit-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #323230 0%, #1f1f1d 100%) !important;
+  transform: translateY(-1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 18px rgba(20, 20, 19, 0.18),
+    0 14px 32px rgba(20, 20, 19, 0.12) !important;
+}
+button.login-submit-btn:hover:not(:disabled)::after {
+  transform: translateX(3px);
+  opacity: 1;
+}
+button.login-submit-btn:active:not(:disabled) {
+  background: linear-gradient(180deg, #242422 0%, #181816 100%) !important;
+  transform: translateY(0) scale(0.985);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.25),
+    0 2px 6px rgba(20, 20, 19, 0.12) !important;
+}
+button.login-submit-btn:disabled {
+  opacity: 0.55;
+  transform: none;
+}
+.login-page .login-help {
+  margin: 0;
+  font-size: 12.5px;
+  color: #7b8494;
+  text-align: center;
+}
+.login-noscript {
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: #b91c1c;
+  text-align: center;
+}
+@media (max-width: 520px) {
+  .login-page .login-card {
+    padding: 32px 24px 28px;
+    border-radius: 20px;
+  }
+}
+
 @media (max-width: 960px) {
   .cert-config-card .cert-mode-cards,
   .cert-csr-grid,
