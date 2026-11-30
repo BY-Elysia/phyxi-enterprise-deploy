@@ -658,13 +658,8 @@ export function mountServerMonitor({api, onAction, formatBytes, isActive, isConn
     const heading = document.createElement('div');
     const name = document.createElement('h3');
     name.textContent = '磁盘容量';
-    heading.title = m.disk_path || '数据目录所在磁盘';
+    heading.title = '数据目录所在磁盘';
     heading.append(name);
-    if (m.disk_path) {
-      const pathSmall = document.createElement('small');
-      pathSmall.textContent = m.disk_path;
-      heading.append(pathSmall);
-    }
     disk.append(heading);
     if (m.disk) {
       const usedPercent = m.disk.total_bytes > 0 ? m.disk.used_bytes / m.disk.total_bytes * 100 : 0;

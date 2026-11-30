@@ -397,19 +397,17 @@
       <div id="management-audit" class="audit-feed"></div>
     </section>
     <section id="reports-view" hidden>
-      <section class="panel reports-hero-panel">
+      <nav id="reports-tabs" class="ops-tabs" aria-label="验收与发布视图">
+        <a href="#reports">执行验收</a><a href="#reports/releases">发布历史</a>
+      </nav>
+      <section id="reports-verify-card" class="panel reports-hero-panel">
         <div class="heading">
           <div>
             <h2>执行验收与发布</h2>
-            <p class="hint">对运行中的网关或部署实例执行真实对话、流式输出与能力验收，通过后可记录发布版本。</p>
+            <p class="hint">对运行中的网关或部署实例执行对话、流式输出与能力验收。</p>
           </div>
           <button id="refresh-reports" type="button">刷新记录</button>
         </div>
-        <ol class="reports-flow-strip" aria-label="验收步骤">
-          <li><span>1</span>选择运行中的网关或部署实例</li>
-          <li><span>2</span>运行真实对话与能力验收</li>
-          <li><span>3</span>通过网关验收后记录发布版本</li>
-        </ol>
         <div class="reports-control-row">
           <label>验收对象<select id="acceptance-target"></select></label>
           <div class="actions">
