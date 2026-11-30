@@ -187,10 +187,62 @@ function render(){
 }
 
 function output(v){$('selected-output').hidden=false;$('selected-output').textContent=typeof v==='string'?v:JSON.stringify(v,null,2);}
-function renderSelection(){$('gateway-workflow').hidden=true;const r=detailId?record():null;if(detailId){$('page-title').textContent=r?.name||'配置不存在';$('breadcrumb').textContent=titles[view]+' / '+(r?.name||'未找到');$('page-description').textContent=r?'':'此配置可能已被删除，请返回列表。';document.title='PhySpace · '+(r?.name||'配置不存在');}$('selection-panel').hidden=!r;if(!r)return;$('selected-name').textContent=r.name;$('selected-info').textContent=view==='gateways'?`https://${r.data.config.domain}:${r.data.config.port}`:summary(view,r.data);$('selected-actions').replaceChildren();const id=selection[view],kind=view;const actions={models:['download'],images:['pull_image'],deployments:r.data.mode==='external'?[]:['start','redeploy','stop'],gateways:[],runtimes:[],workspaces:[]};for(const action of actions[kind]){const b=button(actionNames[action],()=>submit(action,kind,id));if(['start','download','pull_image','gateway_start'].includes(action))b.className='primary';if(['stop','gateway_stop'].includes(action))b.className='quiet danger';if(kind==='deployments'&&['start','stop','redeploy','verify'].includes(action)){b.dataset.instanceAction=action;b.dataset.deployment=id;}if(action==='pull_image'&&r.data.reference.startsWith('sha256:'))continue;if(action==='download'&&!r.data.source){b.disabled=true;b.title='本地路径无需下载；如需下载，请先填写模型来源';}$('selected-actions').append(b);}if(['models','images','runtimes'].includes(kind))$('selected-actions').append(button('编辑配置',()=>edit(id)));if(['models','images'].includes(kind))resourceDetails(kind,r.data);if(kind==='models')$('selected-actions').append(button('检查服务器权重文件',()=>assetStatus(kind,id)));if(kind==='deployments'){$('deployment-check-result').hidden=true;$('selected-actions').append(button('编辑部署配置',()=>edit(id)));if(r.data.mode!=='external'){const check=button('检查配置组合与变更',()=>checkDeployment(id,check));$('selected-actions').prepend(check);const logs=button('查看运行日志',()=>showView('logs/model/'+encodeURIComponent(id)));$('selected-actions').append(logs);}}if(kind==='images')$('selected-actions').append(button('检查服务器镜像',()=>assetStatus(kind,id)));if(kind==='workspaces')renderWorkspace(id);$('asset-readiness').hidden=!['models','images','deployments','runtimes'].includes(kind);if(kind==='runtimes')runtimeDetails(r.data);if(kind==='deployments'){
- if(detailPage==='performance'){const box=$('detail-content');box.hidden=false;box.replaceChildren();$('asset-readiness').hidden=true;refreshEnginePerformance(id);}
- else deploymentDetails(id).catch(e=>notice(e.message,true));
-}if(['models','images'].includes(kind))assetStatus(kind,id).catch(e=>notice(e.message,true));if(['gateways','workspaces','deployments'].includes(kind))renderDetailNavigation(kind,id);if(kind==='gateways'){if(detailPage==='certificates'){$('certificate-editor').hidden=false;certificates.enter(id);}else gatewayWorkflow(id).catch(e=>gatewayWorkflowError(id,e));}updateActionAvailability();renderProgress().catch(e=>notice(e.message,true));}
+function renderSelection(){
+ $('gateway-workflow').hidden=true;
+ const r=detailId?record():null;
+ if(detailId){
+  $('page-title').textContent=r?.name||'配置不存在';
+  $('breadcrumb').textContent=titles[view]+' / '+(r?.name||'未找到');
+  $('page-description').textContent=r?'':'此配置可能已被删除，请返回列表。';
+  document.title='PhySpace · '+(r?.name||'配置不存在');
+ }
+ $('selection-panel').hidden=!r;
+ $('selection-panel').dataset.kind=view;
+ if(!r)return;
+ $('selected-name').textContent=r.name;
+ $('selected-info').textContent=view==='gateways'?`https://${r.data.config.domain}:${r.data.config.port}`:summary(view,r.data);
+ $('selected-actions').replaceChildren();
+ const id=selection[view],kind=view;
+ const actions={models:['download'],images:['pull_image'],deployments:r.data.mode==='external'?[]:['start','redeploy','stop'],gateways:[],runtimes:[],workspaces:[]};
+ for(const action of actions[kind]){
+  if(action==='pull_image'&&r.data.reference.startsWith('sha256:'))continue;
+  if(action==='download'&&!r.data.source)continue;
+  const b=button(actionNames[action],()=>submit(action,kind,id));
+  if(['start','download','pull_image','gateway_start'].includes(action))b.className='primary';
+  if(['stop','gateway_stop'].includes(action))b.className='quiet danger';
+  if(kind==='deployments'&&['start','stop','redeploy','verify'].includes(action)){b.dataset.instanceAction=action;b.dataset.deployment=id;}
+  $('selected-actions').append(b);
+ }
+ if(['models','images','runtimes'].includes(kind))$('selected-actions').append(button('编辑配置',()=>edit(id)));
+ if(['models','images'].includes(kind))resourceDetails(kind,r.data,id);
+ if(kind==='models')$('selected-actions').append(button('检查服务器权重文件',()=>assetStatus(kind,id)));
+ if(kind==='deployments'){
+  $('deployment-check-result').hidden=true;
+  $('selected-actions').append(button('编辑部署配置',()=>edit(id)));
+  if(r.data.mode!=='external'){
+   const check=button('检查配置组合与变更',()=>checkDeployment(id,check));
+   $('selected-actions').prepend(check);
+   const logs=button('查看运行日志',()=>showView('logs/model/'+encodeURIComponent(id)));
+   $('selected-actions').append(logs);
+  }
+ }
+ if(kind==='images')$('selected-actions').append(button('检查服务器镜像',()=>assetStatus(kind,id)));
+ if(kind==='workspaces')renderWorkspace(id);
+ $('asset-readiness').hidden=!['models','images','deployments','runtimes'].includes(kind);
+ if(kind==='runtimes')runtimeDetails(r.data,id);
+ if(kind==='deployments'){
+  if(detailPage==='performance'){const box=$('detail-content');box.hidden=false;box.replaceChildren();$('asset-readiness').hidden=true;refreshEnginePerformance(id);}
+  else deploymentDetails(id).catch(e=>notice(e.message,true));
+ }
+ if(['models','images'].includes(kind))assetStatus(kind,id).catch(e=>notice(e.message,true));
+ if(['gateways','workspaces','deployments'].includes(kind))renderDetailNavigation(kind,id);
+ if(kind==='gateways'){
+  if(detailPage==='certificates'){$('certificate-editor').hidden=false;certificates.enter(id);}
+  else gatewayWorkflow(id).catch(e=>gatewayWorkflowError(id,e));
+ }
+ updateActionAvailability();
+ renderProgress().catch(e=>notice(e.message,true));
+}
 async function submit(action,kind,id){
  if(action==='download'&&kind==='models'){
   const p=await api('/models/'+encodeURIComponent(id)+'/download-preview');
@@ -494,12 +546,123 @@ function renderImageMarket(){
   onSettings:safe(openImageSettings),onDetect:safe(()=>edit(undefined,'local')),onCustom:safe(()=>runEditor('customImage')),
  });
 }
+function copyInlineButton(text,label='复制'){
+ const btn=document.createElement('button');
+ btn.type='button';btn.className='quiet copy-btn';btn.textContent=label;
+ btn.onclick=async()=>{
+  try{
+   await navigator.clipboard.writeText(String(text));
+   btn.dataset.copied='true';btn.textContent='已复制';
+   setTimeout(()=>{if(btn.isConnected){delete btn.dataset.copied;btn.textContent=label;}},1800);
+  }catch{notice('复制失败，请手动选中复制',true);}
+ };
+ return btn;
+}
+function deploymentsUsing(field,id){
+ return Object.entries(catalog.deployments||{}).filter(([,dep])=>dep.data[field]===id);
+}
+function linkedDeploymentsCard(field,id,resourceLabel){
+ const card=document.createElement('section');card.className='parameter-section detail-side-card';
+ const h=document.createElement('h3');
+ const linked=deploymentsUsing(field,id);
+ h.textContent='关联的部署实例';
+ const count=document.createElement('span');count.className='count-badge';count.textContent=String(linked.length);
+ h.append(count);
+ card.append(h);
+ if(linked.length){
+  const list=document.createElement('div');list.className='detail-link-list';
+  for(const [depId,dep] of linked){
+   const badge=deploymentBadge(depId);
+   const a=document.createElement('a');a.className='detail-link-row';a.href='#deployments/'+encodeURIComponent(depId);
+   const main=document.createElement('div');
+   const strong=document.createElement('strong');strong.textContent=dep.name;
+   const sub=document.createElement('small');sub.textContent=summary('deployments',dep.data);
+   main.append(strong,sub);
+   const st=document.createElement('span');st.className='resource-state';st.dataset.state=badge.value;st.textContent=badge.label;
+   a.append(main,st);list.append(a);
+  }
+  card.append(list);
+ }else{
+  const p=document.createElement('p');p.className='detail-empty-hint';
+  p.textContent=`尚未有部署实例引用此${resourceLabel}。`;
+  const cta=document.createElement('a');cta.className='detail-inline-cta';cta.href='#deployments';cta.textContent='前往部署实例使用 →';
+  card.append(p,cta);
+ }
+ return card;
+}
+function guideStepsCard(titleText,steps){
+ const card=document.createElement('section');card.className='parameter-section detail-guide-card';
+ const h=document.createElement('h3');h.textContent=titleText;card.append(h);
+ const ol=document.createElement('ol');ol.className='detail-guide-steps';
+ steps.forEach(([label,desc,done,cta],idx)=>{
+  const li=document.createElement('li');li.dataset.done=String(Boolean(done));
+  const num=document.createElement('span');num.className='detail-guide-num';num.setAttribute('aria-hidden','true');num.textContent=done?'✓':String(idx+1);
+  const body=document.createElement('div');
+  const strong=document.createElement('strong');strong.textContent=label;
+  const p=document.createElement('p');p.textContent=desc;
+  body.append(strong,p);
+  if(cta){
+   const link=document.createElement('a');link.className='detail-inline-cta';link.href=cta.href;link.textContent=cta.label;
+   body.append(link);
+  }
+  li.append(num,body);ol.append(li);
+ });
+ card.append(ol);
+ return card;
+}
 async function assetStatus(kind,id){
  const result=await api(`/${kind}/${id}/status`);if(view!==kind||detailId!==id)return;
- const downloading=jobs.some(j=>j.status==='running'&&j.composition?.kind===kind&&j.composition?.id===id&&['pull_image','download'].includes(j.action));const ready=kind==='images'?result.available:result.ready;const detail=kind==='images'?(ready?`架构 ${result.architecture||'未知'} · ${bytes(result.size_bytes)}`:'服务器未找到该镜像，请先下载推理引擎镜像；也可在本服务器手动 docker pull。'):result.detail;
+ const downloading=jobs.some(j=>j.status==='running'&&j.composition?.kind===kind&&j.composition?.id===id&&['pull_image','download'].includes(j.action));
+ const ready=kind==='images'?result.available:result.ready;
+ const recordObj=catalog[kind]?.[id];
+ const downloadable=kind==='images'?!recordObj?.data.reference?.startsWith('sha256:'):Boolean(recordObj?.data.source);
+ const detail=kind==='images'
+  ?(ready?`服务器已检测到可用镜像 · 架构 ${result.architecture||'未知'} · ${bytes(result.size_bytes)}`:'服务器未找到该镜像，请点击右侧按钮下载或在本服务器手动 docker pull。')
+  :(result.detail||(ready?'服务器权重文件已就绪，可用于创建或启动部署实例。':'服务器尚未准备该权重文件。'));
  const wasExpanded=$('asset-readiness').querySelector('details')?.open;
- $('asset-readiness').replaceChildren(metricCard(kind==='images'?'推理引擎镜像准备状态':'模型权重准备状态',ready?'已准备':downloading?'下载中':'未准备',downloading?'资源准备中，下方显示实时进度；完成后会检查本地文件或镜像。':detail));
- if(kind==='images'&&ready){const d=document.createElement('details');d.open=!!wasExpanded;const title=document.createElement('summary');title.textContent='镜像详情';const p=document.createElement('p');p.className='hint';p.textContent='实际下载地址：'+(result.effective_reference||'未知')+'；服务器本地镜像 ID：'+(result.id||'未知')+'。由部署服务器 Docker 自动读取，无需填写；部署时固定此版本。';d.append(title,p);$('asset-readiness').append(d);}
+ const hero=document.createElement('section');
+ hero.className='detail-hero';
+ hero.dataset.tone=ready?'ok':downloading?'running':'warn';
+ const left=document.createElement('div');left.className='detail-hero-main';
+ const eyebrow=document.createElement('span');eyebrow.className='detail-hero-eyebrow';
+ eyebrow.textContent=kind==='images'?'推理引擎镜像准备状态':'模型权重准备状态';
+ const statusRow=document.createElement('div');statusRow.className='detail-hero-title-row';
+ const pill=document.createElement('span');pill.className='detail-status-pill';pill.dataset.tone=hero.dataset.tone;
+ pill.textContent=ready?'已准备':downloading?'下载中':'未准备';
+ const headline=document.createElement('strong');headline.className='detail-hero-headline';
+ headline.textContent=ready?(kind==='images'?'镜像已就绪，可关联部署':'权重已就绪，可直接部署'):downloading?'正在拉取资源到服务器…':(kind==='images'?'尚未在服务器检测到此镜像':'尚未准备权重文件');
+ statusRow.append(pill,headline);
+ const desc=document.createElement('p');desc.className='detail-hero-desc';
+ desc.textContent=downloading?'资源准备中，下方或「操作记录 → 执行任务」可查看实时进度。':detail;
+ left.append(eyebrow,statusRow,desc);
+
+ const right=document.createElement('div');right.className='detail-hero-cta';
+ const linked=deploymentsUsing(kind==='images'?'image':'model',id);
+ if(ready){
+  const jump=document.createElement('a');jump.className='detail-hero-action primary-link';
+  if(linked.length){
+   jump.href='#deployments/'+encodeURIComponent(linked[0][0]);
+   jump.textContent='前往关联部署 · '+linked[0][1].name+' →';
+  }else{
+   jump.href='#deployments';
+   jump.textContent='前往部署实例使用 →';
+  }
+  right.append(jump);
+ }else if(!downloading&&downloadable){
+  const dl=button(kind==='images'?'下载推理引擎镜像':'下载权重',()=>submit(kind==='images'?'pull_image':'download',kind,id));
+  dl.className='primary';
+  right.append(dl);
+ }
+ hero.append(left,right);
+ const nodes=[hero];
+ if(kind==='images'&&ready){
+  const d=document.createElement('details');d.className='detail-sub-disclosure';d.open=!!wasExpanded;
+  const title=document.createElement('summary');title.textContent='查看本地镜像 ID 与实际来源';
+  const p=document.createElement('p');p.className='hint';
+  p.textContent='实际下载地址：'+(result.effective_reference||'未知')+'；服务器本地镜像 ID：'+(result.id||'未知')+'。由部署服务器 Docker 自动读取，部署时固定此版本。';
+  d.append(title,p);nodes.push(d);
+ }
+ $('asset-readiness').replaceChildren(...nodes);
 }
 
 
@@ -554,41 +717,153 @@ async function deploymentDetails(id){
   if(view==='deployments'&&detailId===id)$('asset-readiness').replaceChildren(metricCard('已有推理服务',message,`http://127.0.0.1:${external.port}/v1 · 由原管理方负责启停`));
   return;
  }
-const v=await api(`/deployments/${id}/comparison`);if(view!=='deployments'||detailId!==id)return;comparisonUpdated=Date.now();const box=$('asset-readiness');const expanded=box.querySelector('details')?.open;box.replaceChildren();const d=v.draft,a=v.running,r=catalog.deployments?.[id];const current=a||d||r?.data||{};
+const v=await api(`/deployments/${id}/comparison`);if(view!=='deployments'||detailId!==id)return;comparisonUpdated=Date.now();const box=$('asset-readiness');const expanded=box.querySelector('details.deploy-full-config')?.open;box.replaceChildren();const d=v.draft,a=v.running,r=catalog.deployments?.[id];const current=a||d||r?.data||{};
 const recent=jobs.find(j=>j.composition?.kind==='deployments'&&j.composition.id===id&&['start','redeploy','restore','stop'].includes(j.action));
-const grid=document.createElement('div');grid.className='host-grid';
 const stopping=recent?.action==='stop'&&recent.status==='running';
+const isRunning=Boolean(a&&v.runtime_state==='running'&&!stopping);
 const state=stopping?'正在停止':a?instanceState(v.runtime_state):recent?.status==='failed'?'操作失败':recent?.action==='stop'&&recent.status==='succeeded'?'已停止':'未运行';
-const apiDetail=v.health?.available?'模型接口可用':v.health?.available===false?'模型接口不可用 · '+v.health.detail:null;
+const apiDetail=v.health?.available?'模型接口健康可用':v.health?.available===false?'模型接口暂不可用 · '+v.health.detail:null;
 const method=current.engine==='llama_cpu'?'本机 llama.cpp':(current.native_binary||(!a&&r?.data.mode==='native'))?'本机 vLLM':'Docker 容器';
-grid.append(metricCard('模型服务',state,v.runtime_state==='unconfirmed'&&a?'上次启动的进程仍待核对':apiDetail||a?.model_name||''),metricCard('启动方式',method,current.native_binary||''),metricCard('计算资源',current.engine==='llama_cpu'?'CPU':method==='本机 vLLM'&&!current.gpu_uuids?.length?'由 vLLM 选择':(current.gpu_uuids?.length||0)+' 张 GPU',(current.gpu_uuids||[]).join(' · ')));
-box.append(grid);
-const topology=document.createElement('nav');topology.className='deploy-topology';topology.setAttribute('aria-label','部署依赖链路');
-const topoNode=(tag,titleText,subText,href)=>{
- const node=href?document.createElement('a'):document.createElement('div');
- node.className='deploy-topo-node';if(href)node.href=href;
- const k=document.createElement('span');k.textContent=tag;
+const resourceText=current.engine==='llama_cpu'?'CPU':method==='本机 vLLM'&&!current.gpu_uuids?.length?'由 vLLM 选择':(current.gpu_uuids?.length||0)+' 张 GPU';
+const portVal=current.port||r?.data.port;
+const modelId=r?.data.model,imageId=r?.data.image,runtimeId=r?.data.runtime;
+const linkedWorkspaces=Object.entries(catalog.workspaces||{}).filter(([,w])=>(w.data.deployment||catalog.gateways?.[w.data.gateway]?.data.deployment)===id);
+const linkedGateways=Object.entries(catalog.gateways||{}).filter(([,g])=>g.data.deployment===id);
+
+// 1. Hero Service Status & Quick Spec Banner
+const hero=document.createElement('section');hero.className='detail-hero';
+hero.dataset.tone=isRunning?'ok':(stopping||v.runtime_state==='starting')?'running':(v.preparation_error||recent?.status==='failed'||v.runtime_state==='dead')?'error':'neutral';
+const heroMain=document.createElement('div');heroMain.className='detail-hero-main';
+const statusRow=document.createElement('div');statusRow.className='detail-hero-title-row';
+const statusPill=document.createElement('span');statusPill.className='detail-status-pill';statusPill.dataset.tone=hero.dataset.tone;statusPill.textContent=state;
+const headline=document.createElement('strong');headline.className='detail-hero-headline';
+headline.textContent=isRunning?(apiDetail||'模型服务正在运行中'):stopping?'正在停止模型服务…':v.preparation_error?'配置组合存在阻塞项，请先处理':(a?'实例状态：'+state:'模型尚未启动，点击上方「启动模型服务」即可上线');
+statusRow.append(statusPill,headline);
+const heroDesc=document.createElement('p');heroDesc.className='detail-hero-desc';
+heroDesc.textContent=isRunning
+ ?(linkedWorkspaces.length?`已关联 ${linkedWorkspaces.length} 个 API 项目，可直接前往模型试跑或查看实时性能。`:'服务已就绪，下一步可在「网关」或「模型 API 接入」中将此模型开放给团队。')
+ :(v.preparation_error||`将通过 ${method} 在端口 :${portVal||'—'} 提供 OpenAI 兼容推理接口。`);
+heroMain.append(statusRow,heroDesc);
+if(portVal){
+ const ep=document.createElement('div');ep.className='detail-endpoint-chip';
+ const epLabel=document.createElement('span');epLabel.textContent='本机推理接口';
+ const epCode=document.createElement('code');epCode.textContent=`http://127.0.0.1:${portVal}/v1`;
+ ep.append(epLabel,epCode,copyInlineButton(epCode.textContent,'复制'));
+ heroMain.append(ep);
+}
+const heroSpecs=document.createElement('dl');heroSpecs.className='detail-hero-specs';
+for(const [k,val] of [
+ ['启动方式',method],
+ ['计算资源',resourceText],
+ ['上下文长度',current.max_model_len?current.max_model_len+' tokens':'—'],
+]){
+ const item=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+ dt.textContent=k;dd.textContent=val;item.append(dt,dd);heroSpecs.append(item);
+}
+hero.append(heroMain,heroSpecs);
+box.append(hero);
+
+if(v.preparation_error){const issue=document.createElement('p');issue.className='check-feedback check-failed';issue.textContent=v.preparation_error;box.append(issue);}
+if(v.can_restore){
+ const restoreBar=document.createElement('div');restoreBar.className='detail-restore-bar';
+ restoreBar.append(button('恢复上一版',()=>submit('restore','deployments',id)));
+ box.append(restoreBar);
+}
+
+// 2. Two-column Bento Workspace
+const bento=document.createElement('div');bento.className='detail-bento';
+const mainCol=document.createElement('div');mainCol.className='detail-bento-main';
+const sideCol=document.createElement('div');sideCol.className='detail-bento-side';
+
+// Main Card A: Linked Architecture Components
+const archCard=document.createElement('section');archCard.className='parameter-section';
+const archH=document.createElement('h3');archH.textContent='实例组成与关联资源';archCard.append(archH);
+const archList=document.createElement('div');archList.className='detail-link-list';
+const addArchRow=(tag,titleText,subText,href)=>{
+ const row=href?document.createElement('a'):document.createElement('div');
+ row.className='detail-link-row';if(href)row.href=href;
+ const left=document.createElement('div');
+ const k=document.createElement('span');k.className='detail-link-tag';k.textContent=tag;
  const strong=document.createElement('strong');strong.textContent=titleText;
  const small=document.createElement('small');small.textContent=subText;
- node.append(k,strong,small);return node;
+ left.append(k,strong,small);row.append(left);
+ if(href){const chev=document.createElement('span');chev.className='detail-link-chev';chev.setAttribute('aria-hidden','true');chev.textContent='›';row.append(chev);}
+ archList.append(row);
 };
-const modelId=r?.data.model,imageId=r?.data.image,runtimeId=r?.data.runtime;
-const portVal=current.port||r?.data.port;
-topology.append(
- topoNode('模型权重',name('models',modelId),d?.model_name||catalog.models?.[modelId]?.data.model_name||'点击查看权重',modelId?'#models/'+encodeURIComponent(modelId):''),
- topoNode('推理配置',name('runtimes',runtimeId),method+(imageId?' · '+name('images',imageId):''),runtimeId?'#runtimes/'+encodeURIComponent(runtimeId):''),
- topoNode('服务监听',portVal?`http://127.0.0.1:${portVal}/v1`:'未配置端口',a?(v.health?.available?'健康检查通过':'运行中'):'待启动',''),
-);
-box.append(topology);
-if(v.can_restore)box.append(button('恢复上一版',()=>submit('restore','deployments',id)));
-if(recent){
- const jobLine=document.createElement('p');jobLine.className='check-feedback';jobLine.textContent=actionNames[recent.action]+' · '+recent.step+' ';
- const log=button('任务日志',()=>{activeJob=recent.id;showView('tasks');});jobLine.append(log);box.append(jobLine);
+addArchRow('模型权重',name('models',modelId),d?.model_name||catalog.models?.[modelId]?.data.model_name||'点击查看权重详情',modelId?'#models/'+encodeURIComponent(modelId):'');
+if(method==='Docker 容器')addArchRow('推理镜像',name('images',imageId),imageId?summary('images',catalog.images[imageId].data):'未选择镜像',imageId?'#images/'+encodeURIComponent(imageId):'');
+addArchRow('推理参数',name('runtimes',runtimeId),runtimeId?summary('runtimes',catalog.runtimes[runtimeId].data):'未选择参数方案',runtimeId?'#runtimes/'+encodeURIComponent(runtimeId):'');
+if(linkedWorkspaces.length){
+ for(const [wid,w] of linkedWorkspaces){
+  addArchRow('API 项目',w.name,'已接入开放 · 点击进入团队/文档/试跑','#workspaces/'+encodeURIComponent(wid));
+ }
+}else if(linkedGateways.length){
+ for(const [gid,g] of linkedGateways){
+  addArchRow('关联网关',g.name,`https://${g.data.config.domain}:${g.data.config.port}`,'#gateways/'+encodeURIComponent(gid));
+ }
+}else{
+ addArchRow('对外开放','尚未关联 API 项目','点击前往「模型 API 接入」为团队分配密钥与接口文档','#workspaces');
 }
-if(v.preparation_error){const issue=document.createElement('p');issue.className='check-feedback check-failed';issue.textContent=v.preparation_error;box.append(issue);}
-const groups=document.createElement('div');groups.className='parameter-grid';groups.append(parameterSection('关联配置',[['模型权重',name('models',r?.data.model)],...(method==='Docker 容器'?[['推理引擎镜像',name('images',r?.data.image)]]:[]),['推理参数方案',name('runtimes',r?.data.runtime)],['配置修订号',String(r?.revision||1)]]));if(d){const rows=keys=>keys.map(k=>[k==='gpu_memory_utilization'&&d.engine==='lmdeploy'?'KV 缓存占空闲显存比例':parameterLabels[k],parameterValue(k,d[k])]);groups.append(parameterSection('服务与模型',rows(['model_name','model_path','port'])));groups.append(parameterSection('推理参数',rows(['max_model_len','max_num_seqs',...(d.engine==='llama_cpu'?[]:['gpu_memory_utilization','tensor_parallel','gpu_uuids'])])));if(d.engine==='vllm'&&vllmRows(d.vllm,presets.vllm_parameters||[]).length)groups.append(parameterSection('vLLM 高级与扩展参数',vllmRows(d.vllm,presets.vllm_parameters||[])));groups.append(parameterSection('解析与验收',rows(['tool_parser','reasoning_parser','verify_code','verify_tools','verify_images'])));}
-const changes=document.createElement('section');changes.className='parameter-section section';const heading=document.createElement('h3');heading.textContent='待应用变更';changes.append(heading);if(!a||!v.changes.length){const p=document.createElement('p');p.className='hint';p.textContent=a?'当前草稿与运行配置一致。':'当前没有运行中的实例；下次启动将使用上方配置。';changes.append(p);}else{const table=document.createElement('table');table.className='parameter-table diff-table';const header=table.createTHead().insertRow();for(const label of ['参数','当前运行值','待应用值']){const th=document.createElement('th');th.textContent=label;header.append(th);}const body=table.createTBody();for(const c of v.changes){const row=body.insertRow();row.insertCell().textContent=parameterLabels[c.field]||c.field;const oldCell=row.insertCell(),oldPill=document.createElement('span');oldPill.className='diff-old';oldPill.textContent=parameterValue(c.field,c.running);oldCell.append(oldPill);const newCell=row.insertCell(),newPill=document.createElement('span');newPill.className='diff-new';newPill.textContent=parameterValue(c.field,c.draft);newCell.append(newPill);}changes.append(table);}box.append(changes);
-const details=document.createElement('details');details.className='parameter-section section';details.open=!!expanded;const title=document.createElement('summary');title.textContent='部署配置详情';details.append(title,groups);if(d?.image)details.append(parameterSection('待部署镜像',[['本地镜像 ID',d.image]]));if(a)details.append(parameterSection('当前运行快照',Object.keys(parameterLabels).filter(k=>k in a).map(k=>[parameterLabels[k],parameterValue(k,a[k])])));else{const p=document.createElement('p');p.className='hint';p.textContent='尚无运行配置快照。';details.append(p);}box.append(details);return v;}
+archCard.append(archList);
+mainCol.append(archCard);
+
+// Main Card B: Pending Changes (Only show prominently when there are actual diffs!)
+if(a&&v.changes.length){
+ const changes=document.createElement('section');changes.className='parameter-section detail-diff-card';
+ const heading=document.createElement('h3');heading.textContent=`待应用变更（${v.changes.length} 项）`;changes.append(heading);
+ const note=document.createElement('p');note.className='hint';note.textContent='以下草稿参数与当前运行中的实例不同，点击顶部「重新部署」后生效。';changes.append(note);
+ const table=document.createElement('table');table.className='parameter-table diff-table';
+ const header=table.createTHead().insertRow();for(const label of ['参数','当前运行值','待应用值']){const th=document.createElement('th');th.textContent=label;header.append(th);}
+ const body=table.createTBody();
+ for(const c of v.changes){
+  const row=body.insertRow();
+  row.insertCell().textContent=parameterLabels[c.field]||c.field;
+  const oldCell=row.insertCell(),oldPill=document.createElement('span');oldPill.className='diff-old';oldPill.textContent=parameterValue(c.field,c.running);oldCell.append(oldPill);
+  const newCell=row.insertCell(),newPill=document.createElement('span');newPill.className='diff-new';newPill.textContent=parameterValue(c.field,c.draft);newCell.append(newPill);
+ }
+ changes.append(table);mainCol.append(changes);
+}
+
+// Main Card C: Collapsible Full Config
+const groups=document.createElement('div');groups.className='parameter-grid';
+if(d){
+ const rows=keys=>keys.map(k=>[k==='gpu_memory_utilization'&&d.engine==='lmdeploy'?'KV 缓存占空闲显存比例':parameterLabels[k],parameterValue(k,d[k])]);
+ groups.append(parameterSection('服务与模型',rows(['model_name','model_path','port'])));
+ groups.append(parameterSection('推理参数',rows(['max_model_len','max_num_seqs',...(d.engine==='llama_cpu'?[]:['gpu_memory_utilization','tensor_parallel','gpu_uuids'])])));
+ if(d.engine==='vllm'&&vllmRows(d.vllm,presets.vllm_parameters||[]).length)groups.append(parameterSection('vLLM 高级与扩展参数',vllmRows(d.vllm,presets.vllm_parameters||[])));
+ groups.append(parameterSection('解析与验收',rows(['tool_parser','reasoning_parser','verify_code','verify_tools','verify_images'])));
+}
+const details=document.createElement('details');details.className='parameter-section deploy-full-config';details.open=!!expanded;
+const title=document.createElement('summary');title.textContent='查看完整部署参数与运行快照';
+details.append(title,groups);
+if(d?.image)details.append(parameterSection('待部署镜像',[['本地镜像 ID',d.image]]));
+if(a)details.append(parameterSection('当前运行快照',Object.keys(parameterLabels).filter(k=>k in a).map(k=>[parameterLabels[k],parameterValue(k,a[k])])));
+mainCol.append(details);
+
+// Side Card A: Guided Workflow Checklist
+sideCol.append(guideStepsCard('使用流程指引',[
+ ['确认权重与参数',`已绑定「${name('models',modelId)}」与「${name('runtimes',runtimeId)}」`,Boolean(modelId&&runtimeId&&!v.preparation_error)],
+ ['启动模型服务',isRunning?'实例正在运行，可实时查看推理性能指标':'点击顶部「启动模型服务」加载模型并监听端口',isRunning,isRunning?{href:'#deployments/'+encodeURIComponent(id)+'/performance',label:'查看实例性能 →'}:null],
+ ['开放 API 与试跑',linkedWorkspaces.length?`已接入「${linkedWorkspaces[0][1].name}」，可前往对话试跑或复制调用代码`:'在「模型 API 接入」中新建项目，为团队发放密钥与文档',Boolean(linkedWorkspaces.length),linkedWorkspaces.length?{href:'#workspaces/'+encodeURIComponent(linkedWorkspaces[0][0])+'/trial',label:'前往模型试跑 →'}:{href:'#workspaces',label:'前往模型 API 接入 →'}],
+]));
+
+// Side Card B: Recent Activity
+if(recent){
+ const actCard=document.createElement('section');actCard.className='parameter-section detail-side-card';
+ const ah=document.createElement('h3');ah.textContent='最近操作记录';actCard.append(ah);
+ const actRow=document.createElement('div');actRow.className='detail-activity-row';
+ const actTitle=document.createElement('strong');actTitle.textContent=actionNames[recent.action]||recent.action;
+ const actBadge=document.createElement('span');actBadge.className='state '+recent.status;actBadge.textContent=states[recent.status]||recent.status;
+ actRow.append(actTitle,actBadge);
+ const actStep=document.createElement('p');actStep.className='detail-empty-hint';actStep.textContent=taskStep(recent)+' · '+formatTime(recent.created);
+ const logBtn=button('任务日志',()=>{activeJob=recent.id;showView('tasks');});logBtn.className='quiet';
+ actCard.append(actRow,actStep,logBtn);
+ sideCol.append(actCard);
+}
+
+bento.append(mainCol,sideCol);
+box.append(bento);
+return v;}
 
 async function checkDeployment(id,trigger){if(trigger.disabled)return;trigger.disabled=true;trigger.textContent='正在检查…';const result=$('deployment-check-result');result.hidden=false;result.className='check-feedback';result.textContent='正在检查配置组合并对比运行快照…';try{const v=await deploymentDetails(id);if(!v||view!=='deployments'||detailId!==id)return;result.className='check-feedback '+(v.preparation_error?'check-failed':'check-passed');result.textContent=v.preparation_error?'检查未通过：'+v.preparation_error:!v.running?'配置组合检查完成：当前无运行实例。启动时仍会检查权重、GPU 和服务健康。':v.changes.length?`检查完成：发现 ${v.changes.length} 项未应用变更，请查看下方“待应用变更”表格。`:'检查完成：当前草稿与运行配置一致。';result.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){if(view==='deployments'&&detailId===id){result.className='check-feedback check-failed';result.textContent='检查失败：'+e.message;}}finally{trigger.disabled=false;trigger.textContent='检查配置组合与变更';}}
 
@@ -781,7 +1056,64 @@ function taskProgressCard(job){
 
 function downloadBytes(value){if(!Number.isFinite(value))return '—';const units=['B','KB','MB','GB','TB'];let n=Math.max(0,value),i=0;while(n>=1000&&i<units.length-1){n/=1000;i++;}return n.toFixed(i?2:0)+' '+units[i];}
 
-function runtimeDetails(data){const box=$('asset-readiness');box.replaceChildren();const grid=document.createElement('div');grid.className='parameter-grid';grid.append(parameterSection('基础参数',['engine','max_model_len','max_num_seqs','gpu_memory_utilization','tool_parser','reasoning_parser','verify_code','verify_tools','verify_images'].map(k=>[k==='gpu_memory_utilization'&&data.engine==='lmdeploy'?'KV 缓存占空闲显存比例':parameterLabels[k],parameterValue(k,data[k])])));if(data.engine==='vllm'){const rows=vllmRows(data.vllm,presets.vllm_parameters||[]);grid.append(parameterSection('vLLM 可选参数',rows.length?rows:[['未设置项','沿用引擎默认']]));}box.append(grid);}
+function runtimeDetails(data,id){
+ const box=$('asset-readiness');box.replaceChildren();
+ const kpis=document.createElement('div');kpis.className='detail-kpi-strip';
+ const memLabel=data.engine==='lmdeploy'?'KV 缓存比例':'显存上限比例';
+ const memValue=data.engine==='llama_cpu'?'不适用':Math.round(data.gpu_memory_utilization*100)+'%';
+ for(const [label,val] of [
+  ['推理引擎',engineName(data.engine)],
+  ['上下文长度',data.max_model_len+' tokens'],
+  ['最大并发序列',String(data.max_num_seqs)],
+  [memLabel,memValue],
+ ]){
+  const tile=document.createElement('div');tile.className='detail-kpi-tile';
+  const k=document.createElement('span');k.textContent=label;
+  const strong=document.createElement('strong');strong.textContent=val;
+  tile.append(k,strong);kpis.append(tile);
+ }
+ const bento=document.createElement('div');bento.className='detail-bento';
+ const mainCol=document.createElement('div');mainCol.className='detail-bento-main';
+ const sideCol=document.createElement('div');sideCol.className='detail-bento-side';
+
+ const specCard=document.createElement('section');specCard.className='parameter-section';
+ const sh=document.createElement('h3');sh.textContent='基础参数';specCard.append(sh);
+ const capRow=document.createElement('div');capRow.className='detail-cap-chips';
+ for(const [label,enabled] of [['代码修复验收',data.verify_code],['工具调用验收',data.verify_tools],['图片理解验收',data.verify_images]]){
+  const chip=document.createElement('span');chip.className='detail-cap-chip';chip.dataset.enabled=String(Boolean(enabled));
+  chip.textContent=(enabled?'✓ ':'')+label+(enabled?' · 已启用':' · 关闭');
+  capRow.append(chip);
+ }
+ specCard.append(capRow);
+ const parserRows=[
+  ['工具调用解析器',data.tool_parser||'未设置'],
+  ['思考解析器',data.reasoning_parser||'未设置'],
+ ];
+ const dl=document.createElement('dl');
+ for(const [k,val] of parserRows){
+  const pair=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+  dt.textContent=k;dd.textContent=val;pair.append(dt,dd);dl.append(pair);
+ }
+ specCard.append(dl);
+ mainCol.append(specCard);
+
+ if(data.engine==='vllm'){
+  const rows=vllmRows(data.vllm,presets.vllm_parameters||[]);
+  mainCol.append(parameterSection('vLLM 可选参数',rows.length?rows:[['附加参数','未自定义，沿用引擎默认']]));
+ }
+
+ const linked=deploymentsUsing('runtime',id);
+ sideCol.append(
+  linkedDeploymentsCard('runtime',id,'推理参数方案'),
+  guideStepsCard('使用步骤',[
+   ['调整引擎与并发','设置上下文长度、最大并发和显存上限比例',true],
+   ['绑定到部署实例',linked.length?`已绑定 ${linked.length} 个部署实例`:'在「部署实例」中新建或编辑部署并选用此方案',Boolean(linked.length),linked.length?{href:'#deployments/'+encodeURIComponent(linked[0][0]),label:'前往关联部署 →'}:{href:'#deployments',label:'前往部署实例 →'}],
+   ['按监控表现调优','启动服务后在「模型服务监控」观察 KV 缓存与延迟再微调',false],
+  ]),
+ );
+ bento.append(mainCol,sideCol);
+ box.append(kpis,bento);
+}
 
 // Detail pages and operations share the existing bounded server APIs.
 function renderDetailNavigation(kind,id){
@@ -1024,10 +1356,64 @@ $('publish-release').onclick=safe(()=>runAcceptance('publish'));
 $('image-settings').onclick=safe(openImageSettings);$('image-sources-close').onclick=()=>$('image-sources-panel').close();
 $('audit-refresh').onclick=safe(auditView);$('audit-search').oninput=renderAudit;$('audit-result').onchange=renderAudit;
 for(const id of ['job-area','job-state','job-search'])$(id).oninput=()=>{jobsSignature='';history.replaceState(null,'','#tasks');if(!filteredJobs().some(j=>j.id===activeJob)){activeJob='';$('events').hidden=true;$('task-snapshot').hidden=true;}renderJobs();const job=jobs.find(j=>j.id===activeJob);if(job)showJob(job).catch(e=>notice(e.message,true));};
-function resourceDetails(kind,data){
+function resourceDetails(kind,data,id){
  const box=$('detail-content');box.hidden=false;
- const rows=kind==='models'?[['默认服务模型名',data.model_name],['服务器权重路径',data.model_path],['模型仓库',data.source?.repo||'自行准备的本地文件'],['仓库版本',data.source?.revision||'—'],['下载站点',data.source?.endpoint||'—'],['指定文件',data.source?.file||'—']]:[['推理引擎',engineName(data.engine)],['Docker 镜像地址',data.reference],['下载来源','使用镜像列表的全局下载来源设置']];
- box.replaceChildren(parameterSection(kind==='models'?'模型权重配置':'推理引擎镜像配置',rows));
+ const bento=document.createElement('div');bento.className='detail-bento';
+ const mainCol=document.createElement('div');mainCol.className='detail-bento-main';
+ const sideCol=document.createElement('div');sideCol.className='detail-bento-side';
+
+ const specCard=document.createElement('section');specCard.className='parameter-section';
+ const sh=document.createElement('h3');sh.textContent=kind==='models'?'模型权重配置':'推理引擎镜像配置';
+ specCard.append(sh);
+ const dl=document.createElement('dl');
+ const addRow=(label,value,copyVal='')=>{
+  const pair=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+  dt.textContent=label;
+  if(copyVal){
+   dd.className='detail-copy-dd';
+   const code=document.createElement('code');code.textContent=value;
+   dd.append(code,copyInlineButton(copyVal,'复制'));
+  }else{
+   dd.textContent=value;
+  }
+  pair.append(dt,dd);dl.append(pair);
+ };
+ if(kind==='models'){
+  const isLocal=!data.source;
+  const isGguf=/\.gguf$/i.test(data.model_path||'');
+  addRow('默认服务模型名',data.model_name||'未设置',data.model_name||'');
+  addRow('来源方式',isLocal?(isGguf?'服务器本地 GGUF 文件':'服务器本地权重目录'):'远程仓库下载');
+  if(data.model_path)addRow('服务器权重路径',data.model_path,data.model_path);
+  if(data.source?.repo)addRow('模型仓库',data.source.repo,data.source.repo);
+  if(data.source?.revision)addRow('仓库版本',data.source.revision);
+  if(data.source?.endpoint)addRow('下载站点',data.source.endpoint);
+  if(data.source?.file)addRow('指定文件',data.source.file);
+ }else{
+  addRow('推理引擎',engineName(data.engine));
+  addRow('镜像版本',imageVersionLabel(data.reference));
+  addRow('Docker 镜像地址',data.reference,data.reference);
+  addRow('下载来源',data.reference.startsWith('sha256:')?'服务器本地已有镜像':'使用全局镜像下载来源设置');
+ }
+ specCard.append(dl);
+ mainCol.append(specCard);
+
+ const field=kind==='models'?'model':'image';
+ const linked=deploymentsUsing(field,id);
+ sideCol.append(
+  linkedDeploymentsCard(field,id,kind==='models'?'模型权重':'推理镜像'),
+  guideStepsCard('如何使用此'+(kind==='models'?'模型权重':'推理镜像'),kind==='models'?[
+   ['确认权重已就绪','查看上方状态卡；远程权重需先下载，本地文件可直接校验使用',!data.source],
+   ['关联到部署实例',linked.length?`已有 ${linked.length} 个部署实例引用此权重`:'在「部署实例」中新建配置并选中此权重与推理参数',Boolean(linked.length),linked.length?{href:'#deployments/'+encodeURIComponent(linked[0][0]),label:'打开关联部署 →'}:{href:'#deployments',label:'去新建部署实例 →'}],
+   ['启动并对外开放','启动部署实例后，在「模型 API 接入」即可在线试跑与发放密钥',false],
+  ]:[
+   ['拉取或校验镜像','查看上方状态卡；如未就绪可点击「下载推理引擎镜像」',data.reference.startsWith('sha256:')],
+   ['在部署实例中选中',linked.length?`已有 ${linked.length} 个部署实例使用此镜像`:'在「部署实例」中选择「容器镜像」模式并绑定此镜像',Boolean(linked.length),linked.length?{href:'#deployments/'+encodeURIComponent(linked[0][0]),label:'打开关联部署 →'}:{href:'#deployments',label:'去新建部署实例 →'}],
+   ['启动容器推理服务','分配 GPU 并启动实例，通过「运行日志」跟踪加载进度',false],
+  ]),
+ );
+
+ bento.append(mainCol,sideCol);
+ box.replaceChildren(bento);
 }
 
 function renderOverview(){
