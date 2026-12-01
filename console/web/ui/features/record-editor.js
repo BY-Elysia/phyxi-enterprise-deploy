@@ -401,7 +401,7 @@ export function createRecordEditor({
     label.append(check,body);box.append(label);
    }
   }
-  catch(e){box.dataset.unavailable='true';box.hidden=$('record-form').elements.mode.value==='external'||($('record-form').elements.mode.value==='native'&&!input.value);box.textContent='NVIDIA GPU 检测不可用：'+e.message;}
+  catch(e){box.dataset.unavailable='true';box.hidden=$('record-form').elements.mode.value==='external'||($('record-form').elements.mode.value==='native'&&!input.value);box.textContent='当前主机未检测到 NVIDIA GPU，CPU 或本机 Metal 部署留空即可';box.title=e.message;}
  }
 
  function addPresetPicker(kind,isExisting){

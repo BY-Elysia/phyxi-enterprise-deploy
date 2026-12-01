@@ -77,7 +77,7 @@ function showView(key){
  const path=detailId?view+'/'+encodeURIComponent(detailId)+(detailPage!=='overview'?'/'+detailPage:''):['logs','usage','reports','tasks'].includes(view)?key:view;
  if(location.hash.slice(1)!==path)history.pushState(null,'','#'+path);
  document.body.classList.toggle('project-detail',view==='workspaces'&&Boolean(detailId));document.body.classList.toggle('environment-page',view==='environment');document.body.classList.toggle('deployment-detail',Boolean(detailId));$('deployment-back').hidden=!detailId;
- $('deployment-back').textContent='← 返回'+recordTitles[view]+'列表';$('catalog-list').hidden=Boolean(detailId);
+ const backTitle=recordTitles[view]||'';$('deployment-back').textContent='← 返回'+(/^[A-Za-z]/.test(backTitle)?' ':'')+backTitle+'列表';$('catalog-list').hidden=Boolean(detailId);
  $('page-title').textContent=titles[view];$('breadcrumb').textContent=titles[view];$('page-description').textContent=descriptions[view]||'';document.title='PhySpace · '+titles[view];
  const observing=view==='usage'||view==='inference';
  $('inference-tabs').hidden=!observing;
@@ -118,7 +118,7 @@ function showView(key){
  if(connected&&view==='tasks')refresh().catch(e=>notice(e.message,true));
 }
 
-const navPaths={inference:'M3 3v17h18 M6 15l4-5 4 3 6-8',deployments:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',models:'M12 3 3 8l9 5 9-5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',images:'M4 4h16v16H4z M4 9h16 M9 9v11',runtimes:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',gateways:'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 3.5a3.8 8.5 0 0 1 0 17a3.8 8.5 0 0 1 0-17z M3.5 12h17',workspaces:'M3 5h18v13H3z M8 22h8 M12 18v4',environment:'M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1',logs:'M3 5h18M3 12h4l3-5 4 10 3-5h4M3 20h18',tasks:'M7 4h14v17H3V4h4 M8 2h8v4H8z M7 11h10 M7 16h7',reports:'M4 3h12l4 4v14H4z M8 12l3 3 5-5'};
+const navPaths={inference:'M3 3v17h18 M6 15l4-5 4 3 6-8',deployments:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',models:'M12 3 3 8l9 5 9-5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',images:'M4 4h16v16H4z M4 9h16 M9 9v11',runtimes:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',gateways:'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z M12 3.5a3.8 8.5 0 0 1 0 17a3.8 8.5 0 0 1 0-17z M3.5 12h17',workspaces:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M7.5 9.5l3 2.5-3 2.5 M12.5 14.5h4',environment:'M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1',logs:'M3 5h18M3 12h4l3-5 4 10 3-5h4M3 20h18',tasks:'M7 4h14v17H3V4h4 M8 2h8v4H8z M7 11h10 M7 16h7',reports:'M4 3h12l4 4v14H4z M8 12l3 3 5-5'};
 const renderNavigation=createView($('navigation'),Navigation);
 const renderCatalog=createView($('records'),Catalog);
 const renderAuditFeed=createView($('management-audit'),AuditFeed);
@@ -661,10 +661,6 @@ async function assetStatus(kind,id){
    jump.textContent='前往部署实例使用 →';
   }
   right.append(jump);
- }else if(!downloading&&downloadable){
-  const dl=button(kind==='images'?'下载推理引擎镜像':'下载权重',()=>submit(kind==='images'?'pull_image':'download',kind,id));
-  dl.className='primary';
-  right.append(dl);
  }
  hero.append(left,right);
  const nodes=[hero];
@@ -909,7 +905,12 @@ async function renderReports(){
     const h=document.createElement('h2');h.textContent='最近一次验收';
     const badge=document.createElement('span');badge.className='state '+(report.passed?'succeeded':'failed');badge.textContent=report.passed?'验收通过':'验收未通过';
     head.append(h,badge);
-    card.append(head,parameterSection('验收对象',[['服务模型',report.model_config?.model_name||'未记录'],['入口',report.via_gateway?'网关':'模型接口'],['耗时',report.elapsed_ms!=null?report.elapsed_ms+' ms':'未记录']]));
+    const metaGrid=document.createElement('dl');metaGrid.className='report-meta-grid';
+    for(const [k,v] of [['服务模型',report.model_config?.model_name||'未记录'],['入口',report.via_gateway?'网关':'模型接口'],['耗时',report.elapsed_ms!=null?report.elapsed_ms+' ms':'未记录']]){
+     const item=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+     dt.textContent=k;dd.textContent=v;item.append(dt,dd);metaGrid.append(item);
+    }
+    card.append(head,metaGrid);
     if(report.error){const p=document.createElement('p');p.className='check-feedback check-failed';p.textContent=report.error;card.append(p);}
     if(report.cases?.length){
      const passedCount=report.cases.filter(c=>c.passed).length,totalCount=report.cases.length;

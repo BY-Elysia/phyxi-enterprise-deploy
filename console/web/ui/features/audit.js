@@ -47,8 +47,15 @@ function CopyActionButton({ text }) {
   }, copied ? '已复制' : '复制');
 }
 
+const PAGE_SIZE = 25;
+
 export function AuditFeed({ rows, query, result, actionNames, catalog, formatTime }) {
-  const groups = new Map();
+  const [limit, setLimit] = React.useState(PAGE_SIZE);
+  React.useEffect(() => {
+    setLimit(PAGE_SIZE);
+  }, [query, result, rows]);
+
+  const filtered = [];
   for (const row of rows) {
     const [state, label] = auditOutcome(row.status);
     if (result !== 'all' && result !== state) continue;
@@ -57,24 +64,40 @@ export function AuditFeed({ rows, query, result, actionNames, catalog, formatTim
     if (![title, target, row.action, row.actor, row.source, when, label, row.status, row.job_id]
       .join(' ').toLowerCase().includes(query.trim().toLowerCase())) continue;
     const [day, clock] = when.split(' ');
-    if (!groups.has(day)) groups.set(day, []);
-    groups.get(day).push({ row, clock, state, label, title, target });
+    filtered.push({ row, day, clock, state, label, title, target });
   }
-  if (!groups.size) return h('p', { className: 'ops-empty' }, rows.length ? '没有匹配的操作' : '暂无管理员操作');
-  return [...groups].map(([day, entries]) => h('section', { className: 'audit-day', key: day },
-    h('h2', null, day),
-    h('ul', null, entries.map(({ row, clock, state, label, title, target }, index) =>
-      h('li', { key: row.seq ?? [row.created, row.action, index].join('/') },
-        h('time', null, clock),
-        h('details', { 'data-state': state },
-          h('summary', null,
-            h('span', { className: 'audit-entry' },
-              h('strong', null, title), target && h('span', { className: 'audit-target' }, target),
-              h('small', null, row.actor, row.source && ' · ' + row.source)),
-            h('span', { className: 'ops-outcome ' + state }, label)),
-          h('div', { className: 'audit-inspect' },
-            h('code', null, row.action),
-            h(CopyActionButton, { text: row.action }),
-            h('span', null, 'HTTP ' + row.status),
-            row.job_id && h('a', { href: '#tasks/' + encodeURIComponent(row.job_id) }, '查看对应任务 →'))))))));
+  if (!filtered.length) return h('p', { className: 'ops-empty' }, rows.length ? '没有匹配的操作' : '暂无管理员操作');
+
+  const visible = filtered.slice(0, limit);
+  const groups = new Map();
+  for (const item of visible) {
+    if (!groups.has(item.day)) groups.set(item.day, []);
+    groups.get(item.day).push(item);
+  }
+  const remaining = filtered.length - visible.length;
+
+  return h(React.Fragment, null,
+    [...groups].map(([day, entries]) => h('section', { className: 'audit-day', key: day },
+      h('h2', null, day),
+      h('ul', null, entries.map(({ row, clock, state, label, title, target }, index) =>
+        h('li', { key: row.seq ?? [row.created, row.action, index].join('/') },
+          h('time', null, clock),
+          h('details', { 'data-state': state },
+            h('summary', null,
+              h('span', { className: 'audit-entry' },
+                h('strong', null, title), target && h('span', { className: 'audit-target' }, target),
+                h('small', null, row.actor, row.source && ' · ' + row.source)),
+              h('span', { className: 'ops-outcome ' + state }, label)),
+            h('div', { className: 'audit-inspect' },
+              h('code', null, row.action),
+              h(CopyActionButton, { text: row.action }),
+              h('span', null, 'HTTP ' + row.status),
+              row.job_id && h('a', { href: '#tasks/' + encodeURIComponent(row.job_id) }, '查看对应任务 →')))))))),
+    remaining > 0 && h('div', { className: 'audit-more' },
+      h('button', {
+        type: 'button',
+        onClick: () => setLimit(n => n + PAGE_SIZE),
+      }, `加载更多（剩余 ${remaining} 条）`),
+    ),
+  );
 }

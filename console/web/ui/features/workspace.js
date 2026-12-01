@@ -810,6 +810,14 @@ export function workspaceUsage(root, api, button, workspaces, selected = "") {
       s.className = "cell-muted";
       return s;
     };
+    const shortTimeCell = (unix) => {
+      const full = time(unix);
+      const compact = full.replace(/^\d{4}\//, "").replace(/:\d{2}$/, "");
+      const s = node("span", compact);
+      s.className = "cell-muted";
+      s.title = full;
+      return s;
+    };
     const logs = node("details");
     logs.className = "usage-logs";
     logs.open =
@@ -840,10 +848,10 @@ export function workspaceUsage(root, api, button, workspaces, selected = "") {
             m.input_tokens == null ? mutedCell("—") : fmtNum(m.input_tokens),
             m.output_tokens == null ? mutedCell("—") : fmtNum(m.output_tokens),
             m.p95_ms != null ? m.p95_ms + " ms" : "—",
-            mutedCell(time(m.last_seen)),
+            shortTimeCell(m.last_seen),
           ];
         }),
-        { numericCols: [3, 4, 5, 6, 7, 8] },
+        { numericCols: [3, 4, 5, 6, 7, 8], compact: true },
       ),
       node("h3", "请求明细"),
       table(

@@ -1,4 +1,4 @@
-import { React, EmptyState, SectionHeading, h } from '../core/view.js';
+import { React, EmptyState, h } from '../core/view.js';
 
 const pageSize = 9;
 const brands = ['all', 'Qwen', 'GLM', 'DeepSeek'];
@@ -98,18 +98,20 @@ export default function Models({ presets, records, formatBytes, onOpen, onChoose
   }
 
   return h(React.Fragment, null,
-    h(SectionHeading, { title: '模型广场' },
-      h('button', { id: 'model-local', type: 'button', onClick: onImport }, '添加已有权重'),
-      h('button', { id: 'model-custom', type: 'button', onClick: onCustom }, '＋ 自定义下载'),
-    ),
-    h('div', { className: 'catalog-brand-chips', role: 'group', 'aria-label': '快速按品牌筛选' },
-      brands.map(brand => h('button', {
-        key: brand,
-        type: 'button',
-        className: 'ops-kpi-pill',
-        'aria-pressed': query.brand === brand,
-        onClick: () => change('brand', brand),
-      }, brand === 'all' ? '全部系列' : brand, h('strong', null, String(brandCounts.get(brand) || 0)))),
+    h('div', { className: 'catalog-discovery-bar' },
+      h('div', { className: 'catalog-brand-chips', role: 'group', 'aria-label': '快速按品牌筛选' },
+        brands.map(brand => h('button', {
+          key: brand,
+          type: 'button',
+          className: 'ops-kpi-pill',
+          'aria-pressed': query.brand === brand,
+          onClick: () => change('brand', brand),
+        }, brand === 'all' ? '全部系列' : brand, h('strong', null, String(brandCounts.get(brand) || 0)))),
+      ),
+      h('div', { className: 'catalog-discovery-actions' },
+        h('button', { id: 'model-local', type: 'button', onClick: onImport }, '添加已有权重'),
+        h('button', { id: 'model-custom', type: 'button', onClick: onCustom }, '＋ 自定义下载'),
+      ),
     ),
     h('div', { className: 'model-filters' },
       h('label', { className: 'search-field' }, h('span', { className: 'sr-only' }, '搜索模型'),

@@ -535,7 +535,7 @@ export function createLogs({
       if (empty?.detail) box.append(el("p", empty.detail));
       if (empty?.job) {
         const job = empty.job,
-          b = el("button", "查看最近启动任务", "quiet");
+          b = el("button", "查看最近启动任务 →");
         b.type = "button";
         b.onclick = () => openJob(job);
         box.append(b);

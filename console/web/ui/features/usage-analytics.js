@@ -506,9 +506,9 @@ export function renderAnalytics(data, grouping, workspaces, table) {
   if (data.lengths.length) {
     const lengthTbl = table(
       [
-        "输入长度（Token）",
+        "长度 (Token)",
         "成功请求",
-        "首 Token 样本",
+        "样本数",
         "首 Token P50",
         "首 Token P95",
       ],
